@@ -33,19 +33,15 @@ Dentro de Claude Code escribe:
 /plugin install watermelon --marketplace AntonioCMP/watermelon
 ```
 
-Después activa el formato por temas, para que Claude ordene sus respuestas:
+Después instala el complemento que hace que Claude ordene sus respuestas por temas, en todos tus proyectos:
 
 ```
-/output-style watermelon:ordenado
+/plugin install watermelon-temas@watermelon
 ```
 
-Ese segundo paso vale para el proyecto en el que estás. Para tenerlo en todos, agrega esta línea a `~/.claude/settings.json`:
+Abre una sesión nueva y listo. Los pasos son los mismos en Mac, Windows y Linux.
 
-```json
-"outputStyle": "watermelon:ordenado"
-```
-
-Sin ese paso Watermelon también funciona: reconoce los títulos, las tablas y las preguntas que Claude escribe por su cuenta.
+El complemento es opcional. Mientras lo tengas instalado, reemplaza cualquier otro estilo de respuesta que uses. Si prefieres el formato en un solo proyecto, no lo instales y escribe ahí `/output-style watermelon:ordenado`. Sin ninguno de los dos Watermelon también funciona: reconoce los títulos, las tablas y las preguntas que Claude escribe por su cuenta.
 
 ## Qué hace
 
@@ -84,6 +80,8 @@ Escribe `/watermelon` para elegir. La muestra cambia mientras pruebas y tu elecc
 
 Son tres estilos, tres paletas y tres formas de resaltar decisiones. Puedes combinarlos como quieras.
 
+Los colores se adaptan al fondo claro u oscuro según el tema de Claude Code, y las etiquetas salen en español o en inglés según cómo escribas. Las dos cosas se pueden fijar a mano en el mismo selector.
+
 ## Comandos
 
 | Comando | Qué hace |
@@ -93,6 +91,8 @@ Son tres estilos, tres paletas y tres formas de resaltar decisiones. Puedes comb
 | `/watermelon estilo tarjetas` | También `editorial` o `linea` |
 | `/watermelon color sandia` | También `oceano` o `grafito` |
 | `/watermelon resaltar brillo` | También `fondo` o `etiqueta` |
+| `/watermelon fondo auto` | También `oscuro` o `claro` |
+| `/watermelon idioma auto` | También `es` o `en` |
 | `/watermelon apagar` | Vuelve al aspecto normal. `encender` lo activa otra vez |
 | `/watermelon ayuda` | Muestra esta lista |
 
@@ -103,9 +103,9 @@ Son tres estilos, tres paletas y tres formas de resaltar decisiones. Puedes comb
 - **Los totales por día, semana y proyecto** cuentan desde que lo instalas y solo en esa computadora. Los límites de 5 horas y de la semana sí son los de tu cuenta.
 - **El panel se abre solo** en ventanas de unas 144 columnas o más. En las más angostas usa `/watermelon panel`.
 - **Los clics, incluidos los de copiar, y la luz en movimiento** necesitan la pantalla completa de Claude Code. Si no la tienes activa, escribe `/tui fullscreen`.
-- **Los colores** están pensados para terminales de fondo oscuro.
+- **Fondo claro u oscuro:** en automático sigue el tema que elegiste con `/theme`. Si tu tema es `auto` y los colores no se leen bien, elige el fondo con `/watermelon fondo claro`.
 - **La fuente** la decide tu aplicación de terminal.
-- **Consumo de tokens:** el panel, los estilos y los botones no usan tokens, porque todo se dibuja en tu computadora. Solo el formato por temas consume: unos 240 tokens de instrucciones por conversación, y a veces Claude piensa un poco más en respuestas largas. Si prefieres gasto cero, no lo actives: Watermelon reconoce por su cuenta muchos títulos y preguntas.
+- **Consumo de tokens:** el panel, los estilos y los botones no usan tokens, porque todo se dibuja en tu computadora. Solo el formato por temas consume: unos 240 tokens de instrucciones por conversación, y a veces Claude piensa un poco más en respuestas largas. Si prefieres gasto cero, no instales `watermelon-temas`: Watermelon reconoce por su cuenta muchos títulos y preguntas.
 - **Windows y Linux:** debería funcionar igual, pero hasta ahora solo está probado en Mac. En WSL no funciona. Si lo pruebas, [cuéntame cómo te fue](https://github.com/AntonioCMP/watermelon/issues).
 
 ## Actualizar
@@ -115,6 +115,7 @@ En tu terminal, fuera de Claude Code:
 ```
 claude plugin marketplace update watermelon
 claude plugin update watermelon@watermelon
+claude plugin update watermelon-temas@watermelon
 ```
 
 Después abre una sesión nueva.
@@ -132,10 +133,11 @@ Antes de enviar un cambio:
 
 ```
 claude plugin validate mod
+claude plugin validate temas
 claude plugin test mod
 ```
 
-El código está en `mod/hooks`, el formato que sigue Claude en `mod/output-styles` y las pruebas en `mod/tests`.
+El código está en `mod/hooks`, las pruebas en `mod/tests` y el formato que sigue Claude en `mod/output-styles`. `temas/` trae ese mismo formato para todos los proyectos: si cambias uno, cambia el otro.
 
 ## In English
 
@@ -143,10 +145,19 @@ El código está en `mod/hooks`, el formato que sigue Claude en `mod/output-styl
 
 ```
 /plugin install watermelon --marketplace AntonioCMP/watermelon
-/output-style watermelon:ordenado
 ```
 
-Type `/watermelon` to pick a style. Claude still answers in your language; Watermelon's own labels are in Spanish for now, and a translation is a welcome contribution.
+Then add the optional companion, which has Claude organize its replies by topic in all your projects:
+
+```
+/plugin install watermelon-temas@watermelon
+```
+
+Open a new session and type `/watermelon` to pick a style. Labels follow the language you write in, English or Spanish, and colors follow your light or dark theme. Set either one by hand with `/watermelon language en` or `/watermelon background light`; `/watermelon help` lists every command.
+
+<p align="center">
+  <img src="assets/selector-claro.png" alt="The style picker in English on a light terminal" width="66%">
+</p>
 
 ## Licencia
 

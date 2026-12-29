@@ -5,10 +5,11 @@ import type { AgentView, Config, Pending, Topic, Usage } from '../types'
 import { RESTYLED, cut, describe, duration, isCommand, label, summary } from './actions'
 import { type Look, copyButton, decisionKey, drawMessage, topicKey } from './draw'
 import { type Section, hash, isPlain, parse } from './markdown'
-import { DEFAULTS, HIGHLIGHT_NAMES, PALETTES, PALETTE_NAMES, STYLE_NAMES } from './palette'
-import { NAMES, type PanelData, drawPanel, drawSettings, drawStatus } from './panel'
-import { SAMPLE } from './sample'
+import { BACKGROUND_NAMES, DEFAULTS, HIGHLIGHT_NAMES, LANGUAGE_NAMES, PALETTE_NAMES, STYLE_NAMES, paletteOf } from './palette'
+import { type PanelData, drawPanel, drawSettings, drawStatus } from './panel'
+import { sampleIn } from './sample'
 import { openSession, readTotals, recordCost, recordTokens } from './spending'
+import { guessLang, langOf, speak, t } from './texts'
 
 const PANEL = 'watermelon-panel'
 const SETTINGS = 'watermelon-estilo'
@@ -20,7 +21,8 @@ const COPIED_MS = 2000
 /** Desde qué largo una respuesta sin marcas lleva su botón de copiar. */
 const LONG_REPLY = 160
 
-const config = atom({ plugin: 'watermelon', key: 'config' } as const, DEFAULTS, { shape: 'config-1' })
+const config = atom({ plugin: 'watermelon', key: 'config' } as const, DEFAULTS, { shape: 'config-2' })
+const setting = atom({ plugin: 'watermelon', key: 'setting' } as const, { isLight: false, lang: 'es' })
 const topics = atom({ plugin: 'watermelon', key: 'topics' } as const, [], { shape: 'topics-2' })
 const pending = atom({ plugin: 'watermelon', key: 'pending' } as const, null)
 const focus = atom({ plugin: 'watermelon', key: 'focus' } as const, null)
@@ -30,17 +32,37 @@ const clock = atom({ plugin: 'watermelon', key: 'clock' } as const, 0)
 const usage = atom({ plugin: 'watermelon', key: 'usage' } as const, null, { shape: 'usage-1' })
 const totals = atom({ plugin: 'watermelon', key: 'totals' } as const, null, { shape: 'totals-1' })
 
-const HELP = [
-  '**Watermelon**',
-  '',
-  '- `/watermelon`: elegir estilo, colores y cómo se resaltan las decisiones',
-  '- `/watermelon panel`: abrir el panel de temas, subagentes y uso',
-  `- \`/watermelon estilo ${STYLE_NAMES.join('|')}\``,
-  `- \`/watermelon color ${PALETTE_NAMES.join('|')}\``,
-  `- \`/watermelon resaltar ${HIGHLIGHT_NAMES.join('|')}\``,
-  '- `/watermelon apagar` y `/watermelon encender`',
-  '- `/output-style watermelon:ordenado`: pedirle a Claude que ordene sus respuestas por temas',
-].join('\n')
+// Lo que se puede elegir con `/watermelon <opción> <valor>`, en los dos idiomas.
+const CHOICES = {
+  style: STYLE_NAMES,
+  palette: PALETTE_NAMES,
+  background: BACKGROUND_NAMES,
+  highlight: HIGHLIGHT_NAMES,
+  language: LANGUAGE_NAMES,
+} as const
+const OPTIONS: Record<string, keyof typeof CHOICES> = {
+  estilo: 'style',
+  style: 'style',
+  color: 'palette',
+  fondo: 'background',
+  background: 'background',
+  resaltar: 'highlight',
+  highlight: 'highlight',
+  idioma: 'language',
+  language: 'language',
+}
+const VALUES: Record<string, string> = {
+  cards: 'tarjetas',
+  timeline: 'linea',
+  watermelon: 'sandia',
+  ocean: 'oceano',
+  graphite: 'grafito',
+  dark: 'oscuro',
+  light: 'claro',
+  glow: 'brillo',
+  fill: 'fondo',
+  label: 'etiqueta',
+}
 
 // Lo que se pierde al recargar el mod y no importa perder.
 const tookMs = new Map<string, number>()
@@ -57,10 +79,11 @@ export const register: Register = on => {
     const started = await next(e)
     const saved = await stored($)
     await update($, config, () => saved)
+    await refreshSetting($)
     await $.command.register({
       name: 'watermelon',
-      description: 'Elegir el estilo de lectura o abrir el panel de temas, subagentes y uso',
-      argumentHint: '[panel | estilo | color | resaltar | apagar | encender | ayuda]',
+      description: t().commandAbout,
+      argumentHint: t().commandHint,
       immediate: true,
     })
     if (e.isInteractive) {
@@ -95,16 +118,24 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('config.set', async ($, e, next) => {
+    const done = await next(e)
+    if (e.key === 'theme' || e.key === 'language') await refreshSetting($)
+    return done
+  })
+
   // ── Qué está pasando ──────────────────────────────────────────────────────
 
   on('prompt.submit', async ($, e, next) => {
+    if (!e.isMeta && e.command === undefined) await noticeLang($, e.text)
+    await refreshSetting($)
     await update($, pending, () => null)
     await update($, focus, () => null)
     return next(e)
   })
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) await update($, now, () => 'Pensando')
+    if (e.agentId === undefined) await update($, now, () => t().thinking)
     return next(e)
   })
 
@@ -119,7 +150,7 @@ export const register: Register = on => {
     }
     const ran = await next(e)
     tookMs.set(id, (await $.clock.now()) - startedAt)
-    if (agentId === undefined) await update($, now, was => (was === doing ? 'Pensando' : was))
+    if (agentId === undefined) await update($, now, was => (was === doing ? t().thinking : was))
     return ran
   })
 
@@ -167,7 +198,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isSummary) return next(e)
-    const chosen = await read($, config)
+    const { chosen, palette } = await dress($)
     if (!chosen.isOn) return next(e)
     const { text } = e.props
     const sections = parse(text)
@@ -175,12 +206,12 @@ export const register: Register = on => {
     const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id: row })
     const tools = {
       ui: $.ui.resolve(e),
-      palette: PALETTES[chosen.palette],
+      palette,
       copiedKey,
       onCopy: (key: string, what: string) => copy($, row, key, what),
     }
     const { Box } = tools.ui
-    const whole = copyButton(tools, `copiar-todo-${row}`, 'Copiar respuesta', text)
+    const whole = copyButton(tools, `copiar-todo-${row}`, t().copyReply, text)
     if (isPlain(sections)) {
       const engine = await next(e)
       if (text.length < LONG_REPLY) return engine
@@ -220,11 +251,11 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
-    const chosen = await read($, config)
+    const { chosen, palette } = await dress($)
     if (e.surface !== 'terminal' || !chosen.isOn || e.props.isExpanded || e.props.calls.length === 0) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const { calls, isActive } = e.props
-    const { ok, error, code, topic } = PALETTES[chosen.palette]
+    const { ok, error, code, topic } = palette
     const failed = calls.filter(one => one.isErrored)
 
     // El grupo trae algo más que llamadas: se deja la línea del motor.
@@ -233,7 +264,7 @@ export const register: Register = on => {
     const id = e.requestId
     const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id })
     const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id })
-    const tools = { ui: $.ui.resolve(e), palette: PALETTES[chosen.palette], copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
+    const tools = { ui: $.ui.resolve(e), palette, copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
     const running = isActive ? calls.find(one => one.isRunning) : undefined
     const total = calls.reduce((sum, one) => sum + (tookMs.get(one.tool_use_id ?? '') ?? 0), 0)
     const room = Math.max(24, (e.viewport?.columns ?? 80) - 6)
@@ -244,9 +275,9 @@ export const register: Register = on => {
         <Box flexDirection="row" columnGap={2}>
           <Button key="abrir" plain onPress={() => update($, { plugin: 'watermelon', key: 'isOpen', id }, (was = false) => !was)}>
             <Text color={running ? topic : failed.length > 0 ? error : ok}>{running ? '● ' : failed.length > 0 ? '✗ ' : '✓ '}</Text>
-            <Text dimColor>{`${summary(calls)}${total >= 1000 ? ` en ${duration(total)}` : ''} ${isShown ? '▾' : '▸'}`}</Text>
+            <Text dimColor>{`${summary(calls)}${total >= 1000 ? ` ${t().took(duration(total))}` : ''} ${isShown ? '▾' : '▸'}`}</Text>
           </Button>
-          {!isShown && commands.length === 1 && copyButton(tools, 'copiar-comando', 'Copiar comando', commands[0]!)}
+          {!isShown && commands.length === 1 && copyButton(tools, 'copiar-comando', t().copyCommand, commands[0]!)}
         </Box>
         {running && (
           <Text dimColor wrap="truncate-end">
@@ -262,7 +293,7 @@ export const register: Register = on => {
                 <Text color={one.isErrored ? error : undefined} dimColor={!one.isErrored}>{`${one.isErrored ? '✗ ' : ''}${verb} `}</Text>
                 <Text color={code}>{target}</Text>
               </Text>
-              {isShown && command !== '' && copyButton(tools, `copiar-${one.tool_use_id ?? n}`, 'Copiar comando', command)}
+              {isShown && command !== '' && copyButton(tools, `copiar-${one.tool_use_id ?? n}`, t().copyCommand, command)}
               {one.isErrored && errorLines(one.output).map(line => <Text wrap="truncate-end">{`  ${cut(line, room)}`}</Text>)}
             </Box>
           )
@@ -272,10 +303,10 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
-    const chosen = await read($, config)
+    const { chosen, palette } = await dress($)
     if (e.surface !== 'terminal' || !chosen.isOn || e.props.isExpanded || !RESTYLED.has(e.props.tool)) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
-    const { ok, error, code, topic } = PALETTES[chosen.palette]
+    const { ok, error, code, topic } = palette
     const { tool, input, isRunning, isErrored, isInterrupted, tool_use_id: id } = e.props
     const { verb, target } = describe(tool, input, !isRunning)
     const mark = isRunning ? '●' : isErrored || isInterrupted ? '✗' : '✓'
@@ -283,7 +314,7 @@ export const register: Register = on => {
     const isFoldable = isCommand(tool) && !isRunning && !isErrored
     const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id })
     const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id })
-    const tools = { ui: $.ui.resolve(e), palette: PALETTES[chosen.palette], copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
+    const tools = { ui: $.ui.resolve(e), palette, copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
     const command = commandOf(tool, input)
     const room = Math.max(24, (e.viewport?.columns ?? 80) - 46)
     const line = (
@@ -292,7 +323,7 @@ export const register: Register = on => {
         <Text>{`${verb} `}</Text>
         <Text color={code}>{cut(target, room)}</Text>
         <Text dimColor>
-          {isInterrupted ? ' interrumpido' : took >= 1000 ? ` en ${duration(took)}` : ''}
+          {isInterrupted ? ` ${t().interrupted}` : took >= 1000 ? ` ${t().took(duration(took))}` : ''}
           {isFoldable ? (isShown ? ' ▾' : ' ▸') : ''}
         </Text>
       </Text>
@@ -306,23 +337,23 @@ export const register: Register = on => {
         ) : (
           line
         )}
-        {command !== '' && copyButton(tools, 'copiar-comando', 'Copiar comando', command)}
+        {command !== '' && copyButton(tools, 'copiar-comando', t().copyCommand, command)}
       </Box>
     )
   })
 
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
-    const chosen = await read($, config)
+    const { chosen, palette } = await dress($)
     if (e.surface !== 'terminal' || !chosen.isOn || e.props.isExpanded || e.props.isErrored || !isCommand(e.props.tool)) return next(e)
     const id = e.props.tool_use_id
     const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id })
     const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id })
-    const tools = { ui: $.ui.resolve(e), palette: PALETTES[chosen.palette], copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
+    const tools = { ui: $.ui.resolve(e), palette, copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
     const { Box, Text } = tools.ui
     const output = outputText(e.props.output)
     if (output === '') return isShown ? next(e) : <Box />
     const lines = output.split('\n').length
-    const button = copyButton(tools, 'copiar-resultado', 'Copiar resultado', output)
+    const button = copyButton(tools, 'copiar-resultado', t().copyResult, output)
     if (isShown) {
       return (
         <Box flexDirection="column">
@@ -333,7 +364,7 @@ export const register: Register = on => {
     }
     return (
       <Box paddingLeft={3} flexDirection="row" columnGap={2}>
-        <Text dimColor>{`${lines} ${lines === 1 ? 'línea' : 'líneas'} de resultado`}</Text>
+        <Text dimColor>{t().resultLines(lines)}</Text>
         {button}
       </Box>
     )
@@ -341,10 +372,10 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
     const engine = await next(e)
-    const chosen = await read($, config)
+    const { chosen, palette } = await dress($)
     if (e.surface !== 'terminal' || !chosen.isOn || e.props.tool !== 'AskUserQuestion') return engine
     const { Box, Client, Text } = $.ui.resolve(e)
-    const { decision, decisionLight, code } = PALETTES[chosen.palette]
+    const { decision, decisionLight, decisionCore, code } = palette
     const isMoving = chosen.highlight === 'brillo' && e.viewport?.isFullscreen === true
     const size = Math.max(20, Math.min(60, (e.viewport?.columns ?? 80) - 4))
     return (
@@ -353,11 +384,11 @@ export const register: Register = on => {
           <Client
             key="brillo-pregunta"
             module="./glow.tsx"
-            props={{ label: 'Tu decisión', title: '', lines: [], width: size, color: decision, light: decisionLight, code, isBar: true }}
+            props={{ label: t().yourDecision, title: '', lines: [], width: size, color: decision, light: decisionLight, core: decisionCore, code, isBar: true }}
           />
         ) : (
           <Text bold color={decision}>
-            ◆ Tu decisión
+            {`◆ ${t().yourDecision}`}
           </Text>
         )}
         {engine}
@@ -368,27 +399,27 @@ export const register: Register = on => {
   // ── Panel, selector y barra de abajo ──────────────────────────────────────
 
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
-    const chosen = await read($, config)
-    return drawPanel($.ui.resolve(e) as Look['ui'], await dataOf($), PALETTES[chosen.palette], e.props.bodyColumns, {
+    const { chosen, palette } = await dress($)
+    return drawPanel($.ui.resolve(e) as Look['ui'], await dataOf($), palette, e.props.bodyColumns, {
       goTo: async topic => {
         await update($, focus, () => ({ row: topic.row, key: topic.key }))
         const { deny } = await $.ui.scroll({ to: { requestId: topic.row }, block: 'start' })
-        if (deny !== undefined) $.ui.toast('No se pudo ir a ese tema. Sube en el chat para verlo.')
+        if (deny !== undefined) $.ui.toast(t().topicGone)
       },
       view: async agentId => {
         const { deny } = await $.ui.view(agentId === undefined ? {} : { agentId })
-        if (deny !== undefined) $.ui.toast('Ese subagente ya no se puede abrir.')
+        if (deny !== undefined) $.ui.toast(t().agentGone)
       },
       settings: () => openSettings($),
     })
   })
 
   on('ui.render', { component: 'Pane', requestId: SETTINGS }, async ($, e) => {
-    const chosen = await read($, config)
-    const sample = parse(SAMPLE)
+    const { chosen, palette } = await dress($)
+    const sample = parse(sampleIn((await read($, setting)).lang))
     const look: Look = {
       ui: $.ui.resolve(e) as Look['ui'],
-      palette: PALETTES[chosen.palette],
+      palette,
       style: chosen.style,
       highlight: chosen.highlight,
       columns: Math.min(84, e.props.bodyColumns - 2),
@@ -402,12 +433,12 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
-    const chosen = await read($, config)
+    const { chosen, palette } = await dress($)
     if (e.surface !== 'terminal' || !chosen.isOn) return next(e)
     isFullscreen = e.viewport?.isFullscreen === true
     void openPanelOnce($)
     const ui = $.ui.resolve(e)
-    const bar = drawStatus(ui, await dataOf($), PALETTES[chosen.palette], e.props.columns)
+    const bar = drawStatus(ui, await dataOf($), palette, e.props.columns)
     if (e.props.text === null) return bar
     return (
       <ui.Box flexDirection="column">
@@ -421,41 +452,75 @@ export const register: Register = on => {
     const [name = '', value = ''] = e.args.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/)
     const say = (text: string) => ({ text, isTextDisplayOnly: true }) as const
 
+    await dress($)
+
     if (name === '') {
       await openSettings($)
-      return say('Selector de estilo abierto. `/watermelon ayuda` muestra los demás comandos.')
+      return say(t().opened)
     }
     if (name === 'panel') {
       hasOpenedPanel = true
       await refreshTotals($)
       await $.ui.open({ id: PANEL, title: 'Watermelon', columns: PANEL_COLUMNS })
-      return say('Panel abierto.')
+      return say(t().panelOpened)
     }
-    const style = STYLE_NAMES.find(one => one === value)
-    if (name === 'estilo' && style) {
-      await save($, { style })
-      return say(`Estilo: ${NAMES.style[style]}.`)
+    const option = OPTIONS[name]
+    const picked = option && CHOICES[option].find(one => one === (VALUES[value] ?? value))
+    if (option && picked) {
+      await save($, { [option]: picked })
+      const names: Record<string, string> = t()[option]
+      return say(t().chose(t().groups[option], names[picked]!))
     }
-    const palette = PALETTE_NAMES.find(one => one === value)
-    if (name === 'color' && palette) {
-      await save($, { palette })
-      return say(`Colores: ${NAMES.palette[palette]}.`)
+    const isOn = name === 'encender' || name === 'on'
+    if (isOn || name === 'apagar' || name === 'off') {
+      await save($, { isOn })
+      if (!isOn) await $.ui.close({ id: PANEL })
+      return say(isOn ? t().on : t().off)
     }
-    const highlight = HIGHLIGHT_NAMES.find(one => one === value)
-    if (name === 'resaltar' && highlight) {
-      await save($, { highlight })
-      return say(`Decisiones: ${NAMES.highlight[highlight]}.`)
-    }
-    if (name === 'apagar' || name === 'encender') {
-      await save($, { isOn: name === 'encender' })
-      if (name === 'apagar') await $.ui.close({ id: PANEL })
-      return say(name === 'apagar' ? 'Watermelon apagado. `/watermelon encender` lo vuelve a activar.' : 'Watermelon encendido.')
-    }
-    return say(HELP)
+    return say(t().help)
   })
 }
 
 // ── Piezas compartidas ────────────────────────────────────────────────────
+
+/** Lo elegido y sus colores, con los textos ya en el idioma de la persona. */
+async function dress($: EngineInterface): Promise<{ chosen: Config; palette: Look['palette'] }> {
+  const chosen = await read($, config)
+  const { isLight, lang } = await read($, setting)
+  speak(lang)
+  return { chosen, palette: paletteOf(chosen.palette, isLight) }
+}
+
+/** Resuelve lo que está en automático con el tema y el idioma de Claude Code. */
+async function refreshSetting($: EngineInterface): Promise<void> {
+  const { background, language } = await read($, config)
+  const found = await detected($)
+  const isLight = background === 'auto' ? found.isLight : background === 'claro'
+  const lang = language !== 'auto' ? language : (found.lang ?? 'es')
+  speak(lang)
+  const was = await read($, setting)
+  if (was.isLight !== isLight || was.lang !== lang) await update($, setting, () => ({ isLight, lang }))
+}
+
+/** Si algo no se puede leer, el mod sigue con fondo oscuro y en español. */
+async function detected($: EngineInterface): Promise<{ isLight: boolean; lang?: 'es' | 'en' }> {
+  try {
+    const rows = await $.config.list()
+    const theme = String(rows.find(one => one.key === 'theme')?.value ?? '')
+    const isLight = theme === 'auto' ? /;(7|15)$/.test((await $.env.get('COLORFGBG')) ?? '') : theme.startsWith('light')
+    const asked = langOf(rows.find(one => one.key === 'language')?.value) ?? langOf(await $.store.get('lang'))
+    return { isLight, lang: asked ?? langOf((await $.env.get('LC_ALL')) || (await $.env.get('LANG'))) }
+  } catch {
+    return { isLight: false }
+  }
+}
+
+/** Anota en qué idioma escribe la persona, la primera vez que se nota. */
+async function noticeLang($: EngineInterface, text: string): Promise<void> {
+  if ((await $.store.get('lang')) !== undefined) return
+  const lang = guessLang(text)
+  if (lang !== undefined) await $.store.set('lang', lang)
+}
 
 async function dataOf($: EngineInterface): Promise<PanelData> {
   return {
@@ -484,7 +549,7 @@ async function openPanelOnce($: EngineInterface): Promise<void> {
 async function copy($: EngineInterface, id: string, key: string, text: string): Promise<void> {
   const { isCopied } = await $.ui.copy({ text, surface: 'terminal' })
   if (!isCopied) {
-    $.ui.toast('No se pudo copiar. Prueba con /copy.')
+    $.ui.toast(t().copyFailed)
     return
   }
   await update($, { plugin: 'watermelon', key: 'copied', id }, () => key)
@@ -492,13 +557,14 @@ async function copy($: EngineInterface, id: string, key: string, text: string): 
 }
 
 async function openSettings($: EngineInterface): Promise<void> {
-  await $.ui.open({ id: SETTINGS, title: 'Estilo', focus: true, closeOnEscape: true, placement: 'full', rows: 34 })
+  await $.ui.open({ id: SETTINGS, title: t().settingsTitle, focus: true, closeOnEscape: true, placement: 'full', rows: 36 })
 }
 
 async function save($: EngineInterface, change: Partial<Config>): Promise<void> {
   const next = { ...(await stored($)), ...change }
   await $.store.set('config', next)
   await update($, config, () => next)
+  await refreshSetting($)
 }
 
 async function addTopics($: EngineInterface, found: Topic[]): Promise<void> {
@@ -576,6 +642,9 @@ async function stored($: Pick<EngineInterface, 'store'>): Promise<Config> {
     style: STYLE_NAMES.find(one => one === saved.style) ?? DEFAULTS.style,
     palette: PALETTE_NAMES.find(one => one === saved.palette) ?? DEFAULTS.palette,
     highlight: HIGHLIGHT_NAMES.find(one => one === saved.highlight) ?? DEFAULTS.highlight,
+    background: BACKGROUND_NAMES.find(one => one === saved.background) ?? DEFAULTS.background,
+    // Quien ya había elegido algo antes de haber idiomas lo usaba en español.
+    language: LANGUAGE_NAMES.find(one => one === saved.language) ?? (saved.style === undefined ? DEFAULTS.language : 'es'),
     isPanelAuto: saved.isPanelAuto ?? DEFAULTS.isPanelAuto,
     isOn: saved.isOn ?? DEFAULTS.isOn,
   }

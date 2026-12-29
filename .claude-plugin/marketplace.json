@@ -8,6 +8,11 @@
       "name": "watermelon",
       "source": "./mod",
       "description": "Hace más clara y bonita la lectura de Claude Code en la terminal."
+    },
+    {
+      "name": "watermelon-temas",
+      "source": "./temas",
+      "description": "Opcional: Claude ordena sus respuestas por temas en todos tus proyectos."
     }
   ]
 }

@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { cut, dollars, duration, label, summary, tokens } from '../hooks/actions'
 import { glowLines } from '../hooks/draw'
-import { SAMPLE } from '../hooks/sample'
+import { sampleIn } from '../hooks/sample'
 import { columnWidths, isPlain, parse, plain, width } from '../hooks/markdown'
 import { limitName, resetText } from '../hooks/panel'
 
@@ -59,7 +59,7 @@ test('el ancho cuenta tildes, emojis y caracteres anchos', () => {
 })
 
 test('la muestra del selector usa todo lo que el mod dibuja', () => {
-  const kinds = parse(SAMPLE).flatMap(one => one.blocks.map(block => block.kind))
+  const kinds = parse(sampleIn('es')).flatMap(one => one.blocks.map(block => block.kind))
   expect(new Set(kinds)).toEqual(new Set(['answer', 'prose', 'table', 'decision']))
 })
 

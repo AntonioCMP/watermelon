@@ -6,6 +6,7 @@ import { cut } from './actions'
 import type { GlowLine } from './glow'
 import { type Block, type Section, type Span, columnWidths, hash, plain, spans, width } from './markdown'
 import type { Palette } from './palette'
+import { t } from './texts'
 
 export type Look = {
   ui: Elements['terminal']
@@ -178,7 +179,7 @@ export function copyButton(look: Pick<Look, 'ui' | 'palette' | 'copiedKey' | 'on
   const isCopied = look.copiedKey === key
   return (
     <Button key={key} plain onPress={() => look.onCopy?.(key, text)}>
-      <Text color={isCopied ? look.palette.ok : look.palette.code}>{isCopied ? '[ ✓ Copiado ]' : `[ ${label} ]`}</Text>
+      <Text color={isCopied ? look.palette.ok : look.palette.code}>{isCopied ? `[ ✓ ${t().copied} ]` : `[ ${label} ]`}</Text>
     </Button>
   )
 }
@@ -192,8 +193,8 @@ function code(block: Extract<Block, { kind: 'code' }>, look: Look, room: number)
   return (
     <Box flexDirection="column" width={room}>
       <Box flexDirection="row" columnGap={1}>
-        {copyButton(look, `copiar-${look.id}-${hash(block.source)}`, 'Copiar', block.text)}
-        <Text color={line} wrap="truncate-end">{`${name}${'─'.repeat(Math.max(0, room - 15 - width(name)))}`}</Text>
+        {copyButton(look, `copiar-${look.id}-${hash(block.source)}`, t().copy, block.text)}
+        <Text color={line} wrap="truncate-end">{`${name}${'─'.repeat(Math.max(0, room - width(t().copy) - 9 - width(name)))}`}</Text>
       </Box>
       <Markdown text={block.source} />
       <Text color={line}>{'─'.repeat(room)}</Text>
@@ -227,11 +228,11 @@ function answer(text: string, look: Look, room: number): RenderElement {
       {isCard ? (
         <Text>
           <Text bold color={ok} inverse>
-            {' Respuesta '}
+            {` ${t().answer} `}
           </Text>
         </Text>
       ) : (
-        <Text color={ok}>Respuesta</Text>
+        <Text color={ok}>{t().answer}</Text>
       )}
       {text.split('\n').map(line => (
         <Text bold>{line === '' ? ' ' : inline(spans(line.replace(/^\s*[-*]\s+/, '• ')), look)}</Text>
@@ -242,7 +243,7 @@ function answer(text: string, look: Look, room: number): RenderElement {
 
 function decision(title: string, text: string, look: Look, room: number): RenderElement {
   const { Box, Client, Text } = look.ui
-  const { decision: color, decisionLight: light, decisionBg, decisionInk, code } = look.palette
+  const { decision: color, decisionLight: light, decisionCore: core, decisionBg, decisionInk, code } = look.palette
   const key = decisionKey(title, text)
   const isPending = look.pendingKey === key
   const lines = glowLines(text)
@@ -253,7 +254,7 @@ function decision(title: string, text: string, look: Look, room: number): Render
         key={`brillo-${look.id}-${key}`}
         module="./glow.tsx"
         width={room}
-        props={{ label: 'Tu decisión', title, lines, width: room, color, light, code, isBar: false }}
+        props={{ label: t().yourDecision, title, lines, width: room, color, light, core, code, isBar: false }}
       />
     )
   }
@@ -280,7 +281,7 @@ function decision(title: string, text: string, look: Look, room: number): Render
     return (
       <Box flexDirection="column" backgroundColor={decisionBg} paddingX={2} paddingY={1} width={room}>
         <Text bold color={color}>
-          TU DECISIÓN
+          {t().yourDecision.toUpperCase()}
         </Text>
         <Text bold color={decisionInk}>
           {title}
@@ -296,7 +297,7 @@ function decision(title: string, text: string, look: Look, room: number): Render
       <Box flexDirection="column" width={room}>
         <Text>
           <Text bold color={color} inverse>
-            {' TU DECISIÓN '}
+            {` ${t().yourDecision.toUpperCase()} `}
           </Text>
           <Text bold>{`  ${title}`}</Text>
         </Text>
@@ -315,7 +316,7 @@ function decision(title: string, text: string, look: Look, room: number): Render
         {lines.length > 0 && <Text> </Text>}
         {body}
       </Box>
-      {onBorder(look, 'Tu decisión', color, room)}
+      {onBorder(look, t().yourDecision, color, room)}
     </Box>
   )
 }

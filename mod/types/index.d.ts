@@ -2,13 +2,21 @@ export type StyleName = 'tarjetas' | 'editorial' | 'linea'
 export type PaletteName = 'sandia' | 'oceano' | 'grafito'
 export type HighlightName = 'brillo' | 'fondo' | 'etiqueta'
 
+export type BackgroundName = 'auto' | 'oscuro' | 'claro'
+export type LanguageName = 'auto' | 'es' | 'en'
+
 export type Config = {
   style: StyleName
   palette: PaletteName
   highlight: HighlightName
+  background: BackgroundName
+  language: LanguageName
   isPanelAuto: boolean
   isOn: boolean
 }
+
+/** Lo que `auto` resultó ser en esta computadora. */
+export type Setting = { isLight: boolean; lang: 'es' | 'en' }
 
 /** Un tema de la conversación: un título `##` de una respuesta. `row` es el mensaje que lo contiene. */
 export type Topic = { key: string; row: string; title: string; hasDecision: boolean }
@@ -53,6 +61,7 @@ declare module 'claude-code' {
   interface PluginState {
     watermelon: {
       config: Shaped<Config>
+      setting: Setting
       topics: Shaped<Topic[]>
       pending: Pending | null
       focus: Focus | null

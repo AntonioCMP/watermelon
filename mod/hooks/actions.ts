@@ -1,21 +1,6 @@
 // Pone en palabras lo que hace cada herramienta.
 import { width } from './markdown'
-
-const VERBS: Record<string, readonly [string, string]> = {
-  Read: ['Leyendo', 'Leyó'],
-  Edit: ['Editando', 'Editó'],
-  Write: ['Escribiendo', 'Escribió'],
-  NotebookEdit: ['Editando', 'Editó'],
-  Bash: ['Corriendo', 'Corrió'],
-  PowerShell: ['Corriendo', 'Corrió'],
-  Grep: ['Buscando', 'Buscó'],
-  Glob: ['Buscando', 'Buscó'],
-  WebFetch: ['Abriendo', 'Abrió'],
-  WebSearch: ['Buscando en la web', 'Buscó en la web'],
-  Agent: ['Lanzando subagente', 'Lanzó subagente'],
-  Skill: ['Usando la skill', 'Usó la skill'],
-  AskUserQuestion: ['Esperando tu respuesta', 'Te preguntó'],
-}
+import { t } from './texts'
 
 /** Las filas que el mod redibuja; las demás se quedan como las dibuja Claude Code. */
 export const RESTYLED = new Set(['Read', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'Skill'])
@@ -42,18 +27,16 @@ export function target(tool: string, input: unknown): string {
 }
 
 export function describe(tool: string, input: unknown, isDone: boolean): { verb: string; target: string } {
-  const verbs = VERBS[tool]
+  const verbs = t().verbs[tool]
   const what = target(tool, input)
   if (verbs) return { verb: `${verbs[isDone ? 1 : 0]}${isCommand(tool) ? ':' : ''}`, target: what }
-  return { verb: isDone ? 'Usó' : 'Usando', target: what !== '' && tool.startsWith('mcp__') ? what : tool }
+  return { verb: t().using[isDone ? 1 : 0], target: what !== '' && tool.startsWith('mcp__') ? what : tool }
 }
 
 export function label(tool: string, input: unknown, isDone = false): string {
   const { verb, target: what } = describe(tool, input, isDone)
   return what === '' ? verb : `${verb} ${what}`
 }
-
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 export function summary(calls: ReadonlyArray<{ tool: string; input: unknown }>): string {
   const files = new Set<string>()
@@ -69,13 +52,13 @@ export function summary(calls: ReadonlyArray<{ tool: string; input: unknown }>):
     else others++
   }
   const parts = [
-    files.size > 0 && `revisó ${count(files.size, 'archivo', 'archivos')}`,
-    searches > 0 && `buscó ${count(searches, 'vez', 'veces')}`,
-    commands > 0 && `corrió ${count(commands, 'comando', 'comandos')}`,
-    pages > 0 && `consultó ${count(pages, 'página', 'páginas')}`,
-    others > 0 && `usó ${count(others, 'herramienta', 'herramientas')}`,
+    files.size > 0 && t().files(files.size),
+    searches > 0 && t().searches(searches),
+    commands > 0 && t().commands(commands),
+    pages > 0 && t().pages(pages),
+    others > 0 && t().others(others),
   ].filter((one): one is string => one !== false)
-  const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}` : (parts[0] ?? '')
+  const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} ${t().and} ${parts[parts.length - 1]}` : (parts[0] ?? '')
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 

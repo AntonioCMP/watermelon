@@ -11,6 +11,7 @@ export type GlowProps = {
   width: number
   color: string
   light: string
+  core: string
   code: string
   /** Solo la línea del título, para ponerla encima del diálogo de preguntas. */
   isBar: boolean
@@ -41,7 +42,7 @@ const Glow: ClientModule<GlowProps, { at: number }> = (props, surface) => {
       <Text color={props.color} bold={isBold} wrap="clip">
         {slice(from, at - 3)}
         <Text color={props.light}>{slice(Math.max(from, at - 3), at - 1)}</Text>
-        <Text color="#ffffff">{slice(Math.max(from, at - 1), at + 2)}</Text>
+        <Text color={props.core}>{slice(Math.max(from, at - 1), at + 2)}</Text>
         <Text color={props.light}>{slice(Math.max(from, at + 2), at + 4)}</Text>
         {slice(Math.max(from, at + 4), from + chars.length)}
       </Text>

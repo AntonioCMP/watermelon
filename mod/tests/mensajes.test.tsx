@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { SAMPLE } from '../hooks/sample'
+import { sampleIn } from '../hooks/sample'
 
 const message = (text: string, columns: number, isFullscreen = true) =>
   ({
@@ -21,7 +21,7 @@ for (const style of ['tarjetas', 'editorial', 'linea'] as const) {
       await $.command.run(run(`estilo ${style}`))
       await $.command.run(run(`resaltar ${highlight}`))
       for (const columns of [120, 60, 34]) {
-        const ui = await $.ui.mount(message(SAMPLE, columns))
+        const ui = await $.ui.mount(message(sampleIn('es'), columns))
         const shown = JSON.stringify(await ui.drawn())
         for (const words of ['Qué cambió', 'Lo que falta', 'session.ts']) expect(shown).toContain(words)
         expect(shown).toContain('7 días')
@@ -43,7 +43,7 @@ test('un texto común y el mod apagado quedan en manos del motor', async ($, on)
   await common.unmount()
 
   await $.command.run(run('apagar'))
-  const off = await $.ui.mount(message(SAMPLE, 100))
+  const off = await $.ui.mount(message(sampleIn('es'), 100))
   expect((await off.find({ type: 'Text', text: /motor/ }))?.text).toBe('motor')
   await off.unmount()
 })

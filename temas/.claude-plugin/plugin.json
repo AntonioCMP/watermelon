@@ -1,0 +1,12 @@
+{
+  "name": "watermelon-temas",
+  "version": "0.3.0",
+  "description": "Claude ordena sus respuestas por temas en todos tus proyectos. Complemento opcional de Watermelon.",
+  "author": {
+    "name": "AntonioCMP",
+    "url": "https://github.com/AntonioCMP"
+  },
+  "homepage": "https://github.com/AntonioCMP/watermelon",
+  "repository": "https://github.com/AntonioCMP/watermelon",
+  "license": "MIT"
+}
