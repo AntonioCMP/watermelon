@@ -3,7 +3,7 @@ import type { EngineInterface, Register, RenderElement, Timer } from 'claude-cod
 
 import type { AgentView, Config, Pending, Topic, Usage } from '../types'
 import { RESTYLED, cut, describe, duration, isCommand, label, summary } from './actions'
-import { type Look, decisionKey, drawMessage, topicKey } from './draw'
+import { type Look, copyButton, decisionKey, drawMessage, topicKey } from './draw'
 import { type Section, hash, isPlain, parse } from './markdown'
 import { DEFAULTS, HIGHLIGHT_NAMES, PALETTES, PALETTE_NAMES, STYLE_NAMES } from './palette'
 import { NAMES, type PanelData, drawPanel, drawSettings, drawStatus } from './panel'
@@ -16,6 +16,9 @@ const PANEL_COLUMNS = 38
 const MAX_TOPICS = 200
 const MAX_AGENTS = 12
 const AGENT_POLL_MS = 2000
+const COPIED_MS = 2000
+/** Desde qué largo una respuesta sin marcas lleva su botón de copiar. */
+const LONG_REPLY = 160
 
 const config = atom({ plugin: 'watermelon', key: 'config' } as const, DEFAULTS, { shape: 'config-1' })
 const topics = atom({ plugin: 'watermelon', key: 'topics' } as const, [], { shape: 'topics-2' })
@@ -165,16 +168,38 @@ export const register: Register = on => {
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isSummary) return next(e)
     const chosen = await read($, config)
-    const sections = parse(e.props.text)
-    if (!chosen.isOn || isPlain(sections)) return next(e)
+    if (!chosen.isOn) return next(e)
+    const { text } = e.props
+    const sections = parse(text)
+    const row = e.requestId
+    const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id: row })
+    const tools = {
+      ui: $.ui.resolve(e),
+      palette: PALETTES[chosen.palette],
+      copiedKey,
+      onCopy: (key: string, what: string) => copy($, row, key, what),
+    }
+    const { Box } = tools.ui
+    const whole = copyButton(tools, `copiar-todo-${row}`, 'Copiar respuesta', text)
+    if (isPlain(sections)) {
+      const engine = await next(e)
+      if (text.length < LONG_REPLY) return engine
+      return (
+        <Box flexDirection="column">
+          {engine}
+          <Box paddingLeft={2} marginTop={1}>
+            {whole}
+          </Box>
+        </Box>
+      )
+    }
 
     const keys = sections.filter(one => one.title !== undefined).map((_, n) => topicKey(e.props.text, n))
     const order = keys.length > 0 ? (await read($, topics)).map(one => one.key) : []
     const chosenTopic = keys.length > 1 ? await read($, focus) : null
     const waiting = decisionOf(sections) === null ? null : await read($, pending)
     const look: Look = {
-      ui: $.ui.resolve(e),
-      palette: PALETTES[chosen.palette],
+      ...tools,
       style: chosen.style,
       highlight: chosen.highlight,
       columns: (e.viewport?.columns ?? 80) - 2,
@@ -186,8 +211,12 @@ export const register: Register = on => {
       onFocus: key => update($, focus, () => ({ row: e.requestId, key })),
       id: hash(e.requestId),
     }
-    const { Box } = look.ui
-    return <Box marginTop={1}>{drawMessage(sections, look)}</Box>
+    return (
+      <Box flexDirection="column" marginTop={1} gap={1}>
+        {drawMessage(sections, look)}
+        <Box paddingLeft={1}>{whole}</Box>
+      </Box>
+    )
   })
 
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
@@ -203,9 +232,12 @@ export const register: Register = on => {
 
     const id = e.requestId
     const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id })
+    const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id })
+    const tools = { ui: $.ui.resolve(e), palette: PALETTES[chosen.palette], copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
     const running = isActive ? calls.find(one => one.isRunning) : undefined
     const total = calls.reduce((sum, one) => sum + (tookMs.get(one.tool_use_id ?? '') ?? 0), 0)
     const room = Math.max(24, (e.viewport?.columns ?? 80) - 6)
+    const commands = calls.map(one => commandOf(one.tool, one.input)).filter(one => one !== '')
 
     return (
       <Box flexDirection="column" paddingLeft={1} marginTop={1}>
@@ -214,20 +246,23 @@ export const register: Register = on => {
             <Text color={running ? topic : failed.length > 0 ? error : ok}>{running ? '● ' : failed.length > 0 ? '✗ ' : '✓ '}</Text>
             <Text dimColor>{`${summary(calls)}${total >= 1000 ? ` en ${duration(total)}` : ''} ${isShown ? '▾' : '▸'}`}</Text>
           </Button>
+          {!isShown && commands.length === 1 && copyButton(tools, 'copiar-comando', 'Copiar comando', commands[0]!)}
         </Box>
         {running && (
           <Text dimColor wrap="truncate-end">
             {`  ${label(running.tool, running.input)}`}
           </Text>
         )}
-        {(isShown ? calls : failed).map(one => {
+        {(isShown ? calls : failed).map((one, n) => {
           const { verb, target } = describe(one.tool, one.input, !one.isRunning)
+          const command = commandOf(one.tool, one.input)
           return (
             <Box flexDirection="column" paddingLeft={2}>
               <Text wrap="truncate-end">
                 <Text color={one.isErrored ? error : undefined} dimColor={!one.isErrored}>{`${one.isErrored ? '✗ ' : ''}${verb} `}</Text>
                 <Text color={code}>{target}</Text>
               </Text>
+              {isShown && command !== '' && copyButton(tools, `copiar-${one.tool_use_id ?? n}`, 'Copiar comando', command)}
               {one.isErrored && errorLines(one.output).map(line => <Text wrap="truncate-end">{`  ${cut(line, room)}`}</Text>)}
             </Box>
           )
@@ -247,7 +282,10 @@ export const register: Register = on => {
     const took = tookMs.get(id) ?? 0
     const isFoldable = isCommand(tool) && !isRunning && !isErrored
     const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id })
-    const room = Math.max(24, (e.viewport?.columns ?? 80) - 26)
+    const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id })
+    const tools = { ui: $.ui.resolve(e), palette: PALETTES[chosen.palette], copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
+    const command = commandOf(tool, input)
+    const room = Math.max(24, (e.viewport?.columns ?? 80) - 46)
     const line = (
       <Text>
         <Text color={isRunning ? topic : mark === '✗' ? error : ok}>{`${mark} `}</Text>
@@ -260,7 +298,7 @@ export const register: Register = on => {
       </Text>
     )
     return (
-      <Box flexDirection="row" paddingLeft={1} marginTop={1}>
+      <Box flexDirection="row" paddingLeft={1} marginTop={1} columnGap={2}>
         {isFoldable ? (
           <Button key="abrir" plain onPress={() => update($, { plugin: 'watermelon', key: 'isOpen', id }, (was = false) => !was)}>
             {line}
@@ -268,6 +306,7 @@ export const register: Register = on => {
         ) : (
           line
         )}
+        {command !== '' && copyButton(tools, 'copiar-comando', 'Copiar comando', command)}
       </Box>
     )
   })
@@ -275,14 +314,27 @@ export const register: Register = on => {
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     const chosen = await read($, config)
     if (e.surface !== 'terminal' || !chosen.isOn || e.props.isExpanded || e.props.isErrored || !isCommand(e.props.tool)) return next(e)
-    const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id: e.props.tool_use_id })
-    if (isShown) return next(e)
-    const { Box, Text } = $.ui.resolve(e)
-    const lines = outputLines(e.props.output)
-    if (lines === 0) return <Box />
+    const id = e.props.tool_use_id
+    const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id })
+    const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id })
+    const tools = { ui: $.ui.resolve(e), palette: PALETTES[chosen.palette], copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
+    const { Box, Text } = tools.ui
+    const output = outputText(e.props.output)
+    if (output === '') return isShown ? next(e) : <Box />
+    const lines = output.split('\n').length
+    const button = copyButton(tools, 'copiar-resultado', 'Copiar resultado', output)
+    if (isShown) {
+      return (
+        <Box flexDirection="column">
+          {await next(e)}
+          <Box paddingLeft={3}>{button}</Box>
+        </Box>
+      )
+    }
     return (
-      <Box paddingLeft={3}>
+      <Box paddingLeft={3} flexDirection="row" columnGap={2}>
         <Text dimColor>{`${lines} ${lines === 1 ? 'línea' : 'líneas'} de resultado`}</Text>
+        {button}
       </Box>
     )
   })
@@ -428,6 +480,17 @@ async function openPanelOnce($: EngineInterface): Promise<void> {
   if (isPanelAuto && isOn) await $.ui.open({ id: PANEL, title: 'Watermelon', columns: PANEL_COLUMNS })
 }
 
+/** Copia y lo confirma en el mismo botón durante un par de segundos. */
+async function copy($: EngineInterface, id: string, key: string, text: string): Promise<void> {
+  const { isCopied } = await $.ui.copy({ text, surface: 'terminal' })
+  if (!isCopied) {
+    $.ui.toast('No se pudo copiar. Prueba con /copy.')
+    return
+  }
+  await update($, { plugin: 'watermelon', key: 'copied', id }, () => key)
+  $.clock.after(COPIED_MS, () => void update($, { plugin: 'watermelon', key: 'copied', id }, (was = '') => (was === key ? '' : was)))
+}
+
 async function openSettings($: EngineInterface): Promise<void> {
   await $.ui.open({ id: SETTINGS, title: 'Estilo', focus: true, closeOnEscape: true, placement: 'full', rows: 34 })
 }
@@ -553,9 +616,14 @@ function errorLines(output: unknown): string[] {
   return lines.filter(line => /[\p{L}\p{N}]/u.test(line) && !/^(Error: )?Exit code \d+$/.test(line)).slice(-2)
 }
 
-function outputLines(output: unknown): number {
-  if (typeof output !== 'object' || output === null) return 0
+/** El comando tal como se ejecutó, o nada si la herramienta no es una terminal. */
+function commandOf(tool: string, input: unknown): string {
+  const command = isCommand(tool) && typeof input === 'object' && input !== null ? (input as { command?: unknown }).command : undefined
+  return typeof command === 'string' ? command : ''
+}
+
+function outputText(output: unknown): string {
+  if (typeof output !== 'object' || output === null) return ''
   const { stdout, stderr } = output as { stdout?: unknown; stderr?: unknown }
-  const text = [stdout, stderr].filter((one): one is string => typeof one === 'string' && one.trim() !== '').join('\n')
-  return text === '' ? 0 : text.trimEnd().split('\n').length
+  return [stdout, stderr].filter((one): one is string => typeof one === 'string' && one.trim() !== '').join('\n').trimEnd()
 }

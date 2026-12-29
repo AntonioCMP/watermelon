@@ -23,6 +23,9 @@ export type Look = {
   /** El tema elegido: los de antes van en una línea. */
   focusKey?: string
   onFocus?: (key: string) => void
+  /** El botón que acaba de copiar. Sin `onCopy` no se dibujan botones. */
+  copiedKey?: string
+  onCopy?: (key: string, text: string) => void
   /** Distingue las piezas de dos respuestas dibujadas a la vez. */
   id: string
 }
@@ -79,6 +82,25 @@ function folded(title: string, look: Look, room: number, { number, key }: Headin
 
 function card(section: Section, look: Look, room: number, { number, key }: Heading): RenderElement {
   const { Box, Text } = look.ui
+  if (section.blocks.some(block => block.kind === 'code')) {
+    // Con código, la tarjeta queda abierta a los lados.
+    const name = cut(`${number === undefined ? '' : `${number}  `}${section.title}`, room - 6)
+    return (
+      <Box key={`tema-${key}`} flexDirection="column" width={room}>
+        <Text color={look.palette.line}>
+          {'── '}
+          <Text bold color={look.palette.topic}>
+            {name}
+          </Text>
+          {` ${'─'.repeat(Math.max(0, room - 4 - width(name)))}`}
+        </Text>
+        <Box flexDirection="column" paddingX={3} paddingY={1} gap={1}>
+          {section.blocks.map(block => drawBlock(block, look, room - 6))}
+        </Box>
+        <Text color={look.palette.line}>{'─'.repeat(room)}</Text>
+      </Box>
+    )
+  }
   return (
     <Box key={`tema-${key}`} flexDirection="column-reverse" width={room}>
       <Box flexDirection="column" borderStyle="round" borderColor={look.palette.line} paddingX={2} paddingY={1} marginTop={-1} gap={1} width={room}>
@@ -150,9 +172,40 @@ function rail(look: Look, color: string, mark: string, top: number): RenderEleme
   )
 }
 
+/** Un botón que copia `text` y lo confirma en su lugar. */
+export function copyButton(look: Pick<Look, 'ui' | 'palette' | 'copiedKey' | 'onCopy'>, key: string, label: string, text: string): RenderElement {
+  const { Button, Text } = look.ui
+  const isCopied = look.copiedKey === key
+  return (
+    <Button key={key} plain onPress={() => look.onCopy?.(key, text)}>
+      <Text color={isCopied ? look.palette.ok : look.palette.code}>{isCopied ? '[ ✓ Copiado ]' : `[ ${label} ]`}</Text>
+    </Button>
+  )
+}
+
+/** Código entre dos líneas, sin nada a los lados que se cuele al seleccionarlo. */
+function code(block: Extract<Block, { kind: 'code' }>, look: Look, room: number): RenderElement {
+  const { Box, Markdown, Text } = look.ui
+  const name = block.lang === '' ? '' : `${cut(block.lang, 20)} `
+  const { line } = look.palette
+  if (look.onCopy === undefined) return <Markdown text={block.source} />
+  return (
+    <Box flexDirection="column" width={room}>
+      <Box flexDirection="row" columnGap={1}>
+        {copyButton(look, `copiar-${look.id}-${hash(block.source)}`, 'Copiar', block.text)}
+        <Text color={line} wrap="truncate-end">{`${name}${'─'.repeat(Math.max(0, room - 15 - width(name)))}`}</Text>
+      </Box>
+      <Markdown text={block.source} />
+      <Text color={line}>{'─'.repeat(room)}</Text>
+    </Box>
+  )
+}
+
 function drawBlock(block: Block, look: Look, room: number): RenderElement {
   const { Markdown } = look.ui
   switch (block.kind) {
+    case 'code':
+      return code(block, look, room)
     case 'prose':
       return <Markdown text={block.text} />
     case 'table':

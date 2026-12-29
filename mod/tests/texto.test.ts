@@ -19,7 +19,8 @@ test('los títulos dividen la respuesta en temas', () => {
 
 test('lo que está dentro de un bloque de código no es título, tabla ni decisión', () => {
   const text = '```md\n## No soy tema\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> **Decisión:** no\n```'
-  expect(parse(text)).toEqual([{ blocks: [{ kind: 'prose', text }] }])
+  expect(parse(text)[0]?.blocks.map(one => one.kind)).toEqual(['code'])
+  expect(parse(text)).toHaveLength(1)
 })
 
 test('un bloque de código sin cerrar no pierde texto', () => {
@@ -92,7 +93,7 @@ test('sin títulos ##, valen como temas las líneas en negrita o los ###, si hay
   expect(titles('### Uno\n\nA\n\n### Dos\n\nB')).toEqual(['Uno', 'Dos'])
   expect(titles('## Uno\n\n### Detalle\n\nA\n\n### Otro\n\n**Nota**\n\nB')).toEqual(['Uno'])
   expect(isPlain(parse('Texto\n\n**Solo una**\n\nMás'))).toBe(true)
-  expect(isPlain(parse('```\n**Uno**\n\n**Dos**\n```'))).toBe(true)
+  expect(titles('```\n**Uno**\n\n**Dos**\n```')).toEqual([undefined])
 })
 
 test('un resultado en negrita al inicio se resalta como respuesta', () => {
@@ -120,4 +121,13 @@ test('las opciones numeradas de una decisión conservan su número', () => {
   const [first, second] = glowLines('1. Una\n- Otra')
   expect(first).toEqual({ bullet: '›', parts: [{ text: '1.', isBold: true, isCode: false }, { text: ' Una', isBold: false, isCode: false }] })
   expect(second?.parts[0]?.text).toBe('Otra')
+})
+
+test('un bloque de código guarda su texto exacto, y dentro de una lista no la parte', () => {
+  expect(parse('Corre esto:\n\n```bash\nnpm i\n\n  npm test\n```\n\nListo')[0]?.blocks).toEqual([
+    { kind: 'prose', text: 'Corre esto:' },
+    { kind: 'code', lang: 'bash', text: 'npm i\n\n  npm test', source: '```bash\nnpm i\n\n  npm test\n```' },
+    { kind: 'prose', text: 'Listo' },
+  ])
+  expect(isPlain(parse('1. Uno\n   ```bash\n   ls\n   ```\n2. Dos'))).toBe(true)
 })

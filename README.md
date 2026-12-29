@@ -55,8 +55,13 @@ Sin ese paso Watermelon también funciona: reconoce los títulos, las tablas y l
 | **Decisiones a la vista** | Cuando Claude necesita que elijas, la pregunta sale en un recuadro con una luz que recorre el borde. También te avisa en la barra de abajo. |
 | **Tablas legibles** | Se ajustan al ancho de tu ventana y parten las celdas largas en varias líneas. |
 | **Comandos resumidos** | "Revisó 3 archivos y corrió 2 comandos", en una línea. Un clic muestra el detalle. Los errores siempre se ven. |
+| **Copiar con un clic** | Cada bloque de código, cada comando ejecutado, su resultado y la respuesta completa tienen su botón. Copia solo el texto, sin bordes. |
 | **Subagentes en vivo** | Qué está haciendo cada uno, hace cuánto y con cuántos tokens. Un clic abre su conversación. |
 | **Uso y gasto** | Contexto, límite de 5 horas, límite semanal, y gasto estimado por sesión, día, 7 días y proyecto. |
+
+<p align="center">
+  <img src="assets/copiar.png" alt="Botones para copiar un comando ejecutado, un bloque de código y la respuesta completa" width="80%">
+</p>
 
 ## Estilos
 
@@ -97,11 +102,22 @@ Son tres estilos, tres paletas y tres formas de resaltar decisiones. Puedes comb
 - **El gasto es una estimación.** Usa la misma cifra que `/cost`. Si pagas una suscripción, no es un cobro real.
 - **Los totales por día, semana y proyecto** cuentan desde que lo instalas y solo en esa computadora. Los límites de 5 horas y de la semana sí son los de tu cuenta.
 - **El panel se abre solo** en ventanas de unas 144 columnas o más. En las más angostas usa `/watermelon panel`.
-- **Los clics y la luz en movimiento** necesitan la pantalla completa de Claude Code. Si no la tienes activa, escribe `/tui fullscreen`.
+- **Los clics, incluidos los de copiar, y la luz en movimiento** necesitan la pantalla completa de Claude Code. Si no la tienes activa, escribe `/tui fullscreen`.
 - **Los colores** están pensados para terminales de fondo oscuro.
 - **La fuente** la decide tu aplicación de terminal.
 - **El formato por temas** agrega unas pocas líneas a las instrucciones de cada conversación.
 - **Windows y Linux:** debería funcionar igual, pero hasta ahora solo está probado en Mac. En WSL no funciona. Si lo pruebas, [cuéntame cómo te fue](https://github.com/AntonioCMP/watermelon/issues).
+
+## Actualizar
+
+En tu terminal, fuera de Claude Code:
+
+```
+claude plugin marketplace update watermelon
+claude plugin update watermelon@watermelon
+```
+
+Después abre una sesión nueva.
 
 ## Colaborar
 
@@ -123,7 +139,7 @@ El código está en `mod/hooks`, el formato que sigue Claude en `mod/output-styl
 
 ## In English
 
-**Watermelon makes Claude Code easier to read, right inside your terminal.** It splits replies into numbered topics, highlights the decisions waiting on you, folds commands into one line, and adds a side panel with live subagents, usage limits and estimated spend.
+**Watermelon makes Claude Code easier to read, right inside your terminal.** It splits replies into numbered topics, highlights the decisions waiting on you, folds commands into one line, puts a copy button on every command and code block, and adds a side panel with live subagents, usage limits and estimated spend.
 
 ```
 /plugin install watermelon --marketplace AntonioCMP/watermelon

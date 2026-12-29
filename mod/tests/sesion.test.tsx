@@ -54,7 +54,7 @@ test('el panel lista temas, decisión y uso, y elegir un tema pliega los anterio
     viewport: { columns: 100, rows: 50, isFullscreen: true },
     props: { text: ANSWER, isSummary: false },
   } as any)
-  expect((await chat.findAll({ type: 'Button' })).map(one => one.text.trim())).toEqual(['▸ 1  Uno'])
+  expect((await chat.findAll({ type: 'Button' })).map(one => one.text.trim())).toEqual(['▸ 1  Uno', '[ Copiar respuesta ]'])
   await chat.unmount()
 })
 

@@ -5,6 +5,7 @@ export type Span = { text: string; isBold?: boolean; isItalic?: boolean; isCode?
 
 export type Block =
   | { kind: 'prose'; text: string }
+  | { kind: 'code'; lang: string; text: string; source: string }
   | { kind: 'table'; head: string[]; rows: string[][]; source: string }
   | { kind: 'answer'; text: string }
   | { kind: 'decision'; title: string; text: string }
@@ -73,12 +74,21 @@ export function parse(text: string): Section[] {
 
     if (fence) {
       const mark = fence[1]!
-      prose.push(line)
-      while (++i < lines.length) {
-        prose.push(lines[i]!)
+      const start = i
+      let isClosed = false
+      while (!isClosed && ++i < lines.length) {
         const end = lines[i]!.trim()
-        if (end.startsWith(mark) && /^[`~]+$/.test(end)) break
+        isClosed = end.startsWith(mark) && /^[`~]+$/.test(end)
       }
+      const block = lines.slice(start, i + 1)
+      // Dentro de una lista, o mientras se está escribiendo, sigue siendo texto.
+      if (!isClosed || /^\s/.test(line)) {
+        prose.push(...block)
+        continue
+      }
+      flush()
+      const lang = line.slice(mark.length).trim().split(/\s+/)[0] ?? ''
+      current().blocks.push({ kind: 'code', lang, text: block.slice(1, -1).join('\n'), source: block.join('\n') })
       continue
     }
 

@@ -62,6 +62,8 @@ declare module 'claude-code' {
       usage: Shaped<Usage | null>
       totals: Shaped<Totals | null>
       isOpen: StateFamily<boolean>
+      /** Qué botón de esa fila acaba de copiar, mientras dura el aviso. */
+      copied: StateFamily<string>
     }
   }
 }
