@@ -214,7 +214,7 @@ function drawBlock(block: Block, look: Look, room: number): RenderElement {
     case 'answer':
       return answer(block.text, look, room)
     case 'decision':
-      return decision(block.title, block.text, look, room)
+      return decision(block, look, room)
   }
 }
 
@@ -241,12 +241,13 @@ function answer(text: string, look: Look, room: number): RenderElement {
   )
 }
 
-function decision(title: string, text: string, look: Look, room: number): RenderElement {
+function decision({ title, text, isOpen }: Extract<Block, { kind: 'decision' }>, look: Look, room: number): RenderElement {
   const { Box, Client, Text } = look.ui
   const { decision: color, decisionLight: light, decisionCore: core, decisionBg, decisionInk, code } = look.palette
   const key = decisionKey(title, text)
   const isPending = look.pendingKey === key
   const lines = glowLines(text)
+  const label = isOpen ? t().yourTurn : t().yourDecision
 
   if (look.highlight === 'brillo' && isPending && look.canGlow) {
     return (
@@ -254,7 +255,7 @@ function decision(title: string, text: string, look: Look, room: number): Render
         key={`brillo-${look.id}-${key}`}
         module="./glow.tsx"
         width={room}
-        props={{ label: t().yourDecision, title, lines, width: room, color, light, core, code, isBar: false }}
+        props={{ label, title, lines, width: room, color, light, core, code, isBar: false }}
       />
     )
   }
@@ -281,12 +282,14 @@ function decision(title: string, text: string, look: Look, room: number): Render
     return (
       <Box flexDirection="column" backgroundColor={decisionBg} paddingX={2} paddingY={1} width={room}>
         <Text bold color={color}>
-          {t().yourDecision.toUpperCase()}
+          {label.toUpperCase()}
         </Text>
-        <Text bold color={decisionInk}>
-          {title}
-        </Text>
-        {lines.length > 0 && <Text> </Text>}
+        {title !== '' && (
+          <Text bold color={decisionInk}>
+            {title}
+          </Text>
+        )}
+        {title !== '' && lines.length > 0 && <Text> </Text>}
         {body}
       </Box>
     )
@@ -297,7 +300,7 @@ function decision(title: string, text: string, look: Look, room: number): Render
       <Box flexDirection="column" width={room}>
         <Text>
           <Text bold color={color} inverse>
-            {` ${t().yourDecision.toUpperCase()} `}
+            {` ${label.toUpperCase()} `}
           </Text>
           <Text bold>{`  ${title}`}</Text>
         </Text>
@@ -312,11 +315,11 @@ function decision(title: string, text: string, look: Look, room: number): Render
   return (
     <Box flexDirection="column-reverse" width={room}>
       <Box flexDirection="column" borderStyle="round" borderColor={color} paddingX={1} marginTop={-1} width={room}>
-        <Text bold>{title}</Text>
-        {lines.length > 0 && <Text> </Text>}
+        {title !== '' && <Text bold>{title}</Text>}
+        {title !== '' && lines.length > 0 && <Text> </Text>}
         {body}
       </Box>
-      {onBorder(look, t().yourDecision, color, room)}
+      {onBorder(look, label, color, room)}
     </Box>
   )
 }

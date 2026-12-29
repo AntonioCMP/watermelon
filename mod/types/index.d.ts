@@ -24,8 +24,8 @@ export type Topic = { key: string; row: string; title: string; hasDecision: bool
 /** El tema elegido en el panel: los anteriores de su mensaje se dibujan plegados. */
 export type Focus = { row: string; key: string }
 
-/** La decisión que espera respuesta: `key` es la del bloque que la contiene. */
-export type Pending = { key: string; title: string }
+/** Lo que espera respuesta: `key` es la del bloque que lo contiene. */
+export type Pending = { key: string; title: string; isOpen?: boolean }
 
 export type AgentView = {
   id: string

@@ -48,7 +48,8 @@ El complemento es opcional. Mientras lo tengas instalado, reemplaza cualquier ot
 | | |
 | --- | --- |
 | **Temas separados** | Cada tema va en su propio bloque, numerado. Un clic en el panel te lleva a él y pliega los anteriores. |
-| **Decisiones a la vista** | Cuando Claude necesita que elijas, la pregunta sale en un recuadro con una luz que recorre el borde. También te avisa en la barra de abajo. |
+| **Lo que te toca a ti** | Lo que solo tú puedes dar, como un documento, un dato o una respuesta abierta, sale en un recuadro con una luz que recorre el borde. También te avisa en la barra de abajo. |
+| **Opciones con flechas** | Cuando Claude te da opciones para elegir, las muestra en el menú de Claude Code: te mueves con las flechas y confirmas con Enter. |
 | **Tablas legibles** | Se ajustan al ancho de tu ventana y parten las celdas largas en varias líneas. |
 | **Comandos resumidos** | "Revisó 3 archivos y corrió 2 comandos", en una línea. Un clic muestra el detalle. Los errores siempre se ven. |
 | **Copiar con un clic** | Cada bloque de código, cada comando ejecutado, su resultado y la respuesta completa tienen su botón. Copia solo el texto, sin bordes. |
@@ -78,7 +79,7 @@ Escribe `/watermelon` para elegir. La muestra cambia mientras pruebas y tu elecc
   </tr>
 </table>
 
-Son tres estilos, tres paletas y tres formas de resaltar decisiones. Puedes combinarlos como quieras.
+Son tres estilos, tres paletas y tres formas de resaltar lo que te toca. Puedes combinarlos como quieras.
 
 Los colores se adaptan al fondo claro u oscuro según el tema de Claude Code, y las etiquetas salen en español o en inglés según cómo escribas. Las dos cosas se pueden fijar a mano en el mismo selector.
 
@@ -105,7 +106,7 @@ Los colores se adaptan al fondo claro u oscuro según el tema de Claude Code, y 
 - **Los clics, incluidos los de copiar, y la luz en movimiento** necesitan la pantalla completa de Claude Code. Si no la tienes activa, escribe `/tui fullscreen`.
 - **Fondo claro u oscuro:** en automático sigue el tema que elegiste con `/theme`. Si tu tema es `auto` y los colores no se leen bien, elige el fondo con `/watermelon fondo claro`.
 - **La fuente** la decide tu aplicación de terminal.
-- **Consumo de tokens:** el panel, los estilos y los botones no usan tokens, porque todo se dibuja en tu computadora. Solo el formato por temas consume: unos 240 tokens de instrucciones por conversación, y a veces Claude piensa un poco más en respuestas largas. Si prefieres gasto cero, no instales `watermelon-temas`: Watermelon reconoce por su cuenta muchos títulos y preguntas.
+- **Consumo de tokens:** el panel, los estilos y los botones no usan tokens, porque todo se dibuja en tu computadora. Solo el formato por temas consume: unos 290 tokens de instrucciones por conversación, y a veces Claude piensa un poco más en respuestas largas. Si prefieres gasto cero, no instales `watermelon-temas`: Watermelon reconoce por su cuenta muchos títulos y preguntas.
 - **Windows y Linux:** debería funcionar igual, pero hasta ahora solo está probado en Mac. En WSL no funciona. Si lo pruebas, [cuéntame cómo te fue](https://github.com/AntonioCMP/watermelon/issues).
 
 ## Actualizar
@@ -141,7 +142,7 @@ El código está en `mod/hooks`, las pruebas en `mod/tests` y el formato que sig
 
 ## In English
 
-**Watermelon makes Claude Code easier to read, right inside your terminal.** It splits replies into numbered topics, highlights the decisions waiting on you, folds commands into one line, puts a copy button on every command and code block, and adds a side panel with live subagents, usage limits and estimated spend.
+**Watermelon makes Claude Code easier to read, right inside your terminal.** It splits replies into numbered topics, highlights what only you can answer, lets you pick from options with the arrow keys, folds commands into one line, puts a copy button on every command and code block, and adds a side panel with live subagents, usage limits and estimated spend.
 
 ```
 /plugin install watermelon --marketplace AntonioCMP/watermelon

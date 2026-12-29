@@ -14,9 +14,9 @@ El token ahora se renueva solo cuando faltan **2 minutos** para que venza.
 
 ## Lo que falta
 
-> **Decisión:** ¿Cuánto debe durar la sesión?
-> - **A. 7 días** (recomendada): cómoda y segura
-> - **B. 30 días**: menos ingresos, más riesgo si roban el equipo`
+> **Te toca:** Pásame esto para poder terminar
+> - El documento con las **reglas de acceso** de tu equipo
+> - Cuántos días debe durar una sesión`
 
 const EN = `> **Answer:** Login no longer drops on its own. All 18 tests pass.
 
@@ -31,8 +31,8 @@ The token now renews itself **2 minutes** before it expires.
 
 ## What is left
 
-> **Decision:** How long should a session last?
-> - **A. 7 days** (recommended): convenient and safe
-> - **B. 30 days**: fewer logins, more risk if a laptop is stolen`
+> **Your turn:** Send me this so I can finish
+> - The document with your team's **access rules**
+> - How many days a session should last`
 
 export const sampleIn = (lang: Lang) => (lang === 'en' ? EN : ES)

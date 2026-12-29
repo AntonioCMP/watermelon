@@ -17,7 +17,7 @@ const pane = (requestId: string, bodyColumns = 38) =>
   }) as any
 
 /** Lo que el motor contestaría debajo del mod. */
-function engine(on: any, viewed: unknown[], agents: unknown[] = []) {
+function engine(on: any, viewed: unknown[], agents: unknown[] = [], answer = ANSWER) {
   mock.clock(on, { now: NOW })
   on('command.register', () => ({ value: { command: 'watermelon' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -25,7 +25,7 @@ function engine(on: any, viewed: unknown[], agents: unknown[] = []) {
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 's1' }))
   on('session.root', () => ({ value: '/proyecto' }))
-  on('session.messages', () => ({ value: [{ role: 'user', text: 'hola', uuid: 'u1' }, { role: 'assistant', text: ANSWER, uuid: 'fila-1' }] }))
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'hola', uuid: 'u1' }, { role: 'assistant', text: answer, uuid: 'fila-1' }] }))
   on('session.usage', () => ({
     value: { startedAt: NOW, context: { percent: 12, tokens: 24_000, window: 200_000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 62 }], cost: { usd: 0 } },
   }))
@@ -92,4 +92,16 @@ test('un valor desconocido muestra la ayuda y no cambia nada', async ($, on) => 
   const answer = (await $.command.run(run('estilo inventado'))) as any
   expect(answer.text).toContain('/watermelon panel')
   expect(store.peek('config')).toBe(undefined)
+})
+
+test('el panel distingue una decisión de algo que solo la persona puede dar', async ($, on) => {
+  mock.store(on)
+  engine(on, [], [], '> **Te toca:** Mándame el Excel\n> - El de enero')
+  await $.session.start({ cwd: '/proyecto', surface: 'terminal', isInteractive: true } as any)
+  const ui = await $.ui.mount(pane('watermelon-panel'))
+  const shown = JSON.stringify(await ui.drawn())
+  expect(shown).toContain('Claude necesita algo de ti')
+  expect(shown).toContain('Mándame el Excel')
+  expect(shown).not.toContain('Una decisión te espera')
+  await ui.unmount()
 })

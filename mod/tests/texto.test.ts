@@ -140,3 +140,13 @@ test('una decisión sin el recuadro se reconoce si trae opciones', () => {
   ])
   expect(isPlain(parse('**Decisión:** se eligió la primera.'))).toBe(true)
 })
+
+test('lo que solo la persona puede dar va en la cajita, con o sin recuadro y sin opciones', () => {
+  const open = { kind: 'decision', title: 'Pásame esto', text: '- El Excel\n- Las cuentas', isOpen: true }
+  expect(parse('> **Te toca:** Pásame esto\n> - El Excel\n> - Las cuentas')[0]?.blocks).toEqual([open] as any)
+  expect(parse('**Te toca:** Pásame esto\n- El Excel\n- Las cuentas')[0]?.blocks).toEqual([open] as any)
+  expect(parse('> **Your turn:** Which accounts go in this format?')[0]?.blocks).toEqual([{ kind: 'decision', title: 'Which accounts go in this format?', text: '', isOpen: true }] as any)
+  expect(parse('> **Te toca:** ¿qué cuentas van?')[0]?.blocks[0]).toMatchObject({ title: '¿Qué cuentas van?' })
+  expect(parse('> **Te toca:** `npm login` en tu terminal')[0]?.blocks[0]).toMatchObject({ title: 'npm login en tu terminal' })
+  expect(parse('Listo.\n\n**Te toca:** Mándame el documento.')[0]?.blocks[1]).toEqual({ kind: 'decision', title: 'Mándame el documento.', text: '', isOpen: true } as any)
+})

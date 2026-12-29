@@ -91,7 +91,7 @@ export function drawPanel(ui: UI, data: PanelData, palette: Palette, columns: nu
         {data.pending !== null && (
           <Box flexDirection="column" marginTop={1}>
             <Text bold color={palette.decision}>
-              {`◆ ${t().waiting}`}
+              {waitingText(data.pending)}
             </Text>
             <Text dimColor maxLines={2}>
               {data.pending.title}
@@ -156,6 +156,8 @@ export function drawPanel(ui: UI, data: PanelData, palette: Palette, columns: nu
     )
   }
 }
+
+const waitingText = ({ isOpen }: Pending) => `◆ ${isOpen ? t().waitingOpen : t().waiting}`
 
 function idleText({ agents, pending }: PanelData): string {
   const active = agents.filter(one => one.phase === 'activo').length
@@ -248,7 +250,7 @@ export function drawStatus(ui: UI, data: PanelData, palette: Palette, columns: n
   const { usage, totals } = data
   const active = data.agents.filter(one => one.phase === 'activo').length
   const parts: Part[] = []
-  if (data.pending !== null) parts.push({ name: '', value: `◆ ${t().waiting}`, color: palette.decision })
+  if (data.pending !== null) parts.push({ name: '', value: waitingText(data.pending), color: palette.decision })
   if (active > 0) parts.push({ name: '', value: `● ${t().agentCount(active)}`, color: palette.topic })
   if (usage?.percent !== undefined) parts.push({ name: t().context, value: `${usage.percent}%`, color: warn(usage.percent) })
   for (const limit of usage?.limits ?? []) {

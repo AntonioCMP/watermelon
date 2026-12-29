@@ -675,7 +675,7 @@ function topicsOf(text: string, row: string): Topic[] {
 function decisionOf(sections: Section[]): Pending | null {
   const found = sections.flatMap(one => one.blocks).filter(block => block.kind === 'decision')
   const last = found[found.length - 1]
-  return last === undefined ? null : { key: decisionKey(last.title, last.text), title: last.title }
+  return last === undefined ? null : { key: decisionKey(last.title, last.text), title: last.title, isOpen: last.isOpen }
 }
 
 /** Lo último que dijo un error, que es donde suele estar la causa. */

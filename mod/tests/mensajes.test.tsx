@@ -24,7 +24,7 @@ for (const style of ['tarjetas', 'editorial', 'linea'] as const) {
         const ui = await $.ui.mount(message(sampleIn('es'), columns))
         const shown = JSON.stringify(await ui.drawn())
         for (const words of ['Qué cambió', 'Lo que falta', 'session.ts']) expect(shown).toContain(words)
-        expect(shown).toContain('7 días')
+        expect(shown).toContain('reglas de acceso')
         await ui.unmount()
       }
     })

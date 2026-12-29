@@ -32,6 +32,7 @@ const es = {
 
   answer: 'Respuesta',
   yourDecision: 'Tu decisión',
+  yourTurn: 'Te toca a ti',
   copy: 'Copiar',
   copyCommand: 'Copiar comando',
   copyResult: 'Copiar resultado',
@@ -43,6 +44,7 @@ const es = {
   noTopics: 'Aparecen cuando una respuesta toca varios.',
   earlier: (n: number) => `${n} anteriores`,
   waiting: 'Una decisión te espera',
+  waitingOpen: 'Claude necesita algo de ti',
   now: 'Ahora',
   thinking: 'Pensando',
   waitingYou: 'Esperando tu respuesta',
@@ -72,7 +74,7 @@ const es = {
   topicGone: 'No se pudo ir a ese tema. Sube en el chat para verlo.',
   agentGone: 'Ese subagente ya no se puede abrir.',
 
-  groups: { style: 'Estilo', palette: 'Colores', background: 'Fondo', highlight: 'Decisiones', panel: 'Panel', language: 'Idioma' },
+  groups: { style: 'Estilo', palette: 'Colores', background: 'Fondo', highlight: 'Preguntas', panel: 'Panel', language: 'Idioma' },
   style: { tarjetas: 'Tarjetas', editorial: 'Editorial', linea: 'Línea de tiempo' },
   palette: { sandia: 'Sandía', oceano: 'Océano', grafito: 'Grafito' },
   background: { auto: 'Automático', oscuro: 'Oscuro', claro: 'Claro' },
@@ -135,6 +137,7 @@ const en: typeof es = {
 
   answer: 'Answer',
   yourDecision: 'Your decision',
+  yourTurn: 'Your turn',
   copy: 'Copy',
   copyCommand: 'Copy command',
   copyResult: 'Copy output',
@@ -146,6 +149,7 @@ const en: typeof es = {
   noTopics: 'They show up when a reply covers several.',
   earlier: n => `${n} earlier`,
   waiting: 'A decision is waiting for you',
+  waitingOpen: 'Claude needs something from you',
   now: 'Now',
   thinking: 'Thinking',
   waitingYou: 'Waiting for your answer',
@@ -175,7 +179,7 @@ const en: typeof es = {
   topicGone: 'Could not jump to that topic. Scroll up in the chat to see it.',
   agentGone: 'That subagent can no longer be opened.',
 
-  groups: { style: 'Style', palette: 'Colors', background: 'Background', highlight: 'Decisions', panel: 'Panel', language: 'Language' },
+  groups: { style: 'Style', palette: 'Colors', background: 'Background', highlight: 'Questions', panel: 'Panel', language: 'Language' },
   style: { tarjetas: 'Cards', editorial: 'Editorial', linea: 'Timeline' },
   palette: { sandia: 'Watermelon', oceano: 'Ocean', grafito: 'Graphite' },
   background: { auto: 'Automatic', oscuro: 'Dark', claro: 'Light' },

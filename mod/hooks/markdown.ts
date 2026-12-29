@@ -8,19 +8,21 @@ export type Block =
   | { kind: 'code'; lang: string; text: string; source: string }
   | { kind: 'table'; head: string[]; rows: string[][]; source: string }
   | { kind: 'answer'; text: string }
-  | { kind: 'decision'; title: string; text: string }
+  /** `isOpen`: algo que solo la persona puede dar, sin opciones para elegir. */
+  | { kind: 'decision'; title: string; text: string; isOpen?: true }
 
 export type Section = { title?: string; blocks: Block[] }
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/
 const TOPIC = /^#{1,2}\s+(.+?)\s*#*\s*$/
 const DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
-const CALLOUT = /^\*\*\s*(respuesta|answer|decisi[oó]n|decision)\s*:?\s*\*\*\s*:?\s*(.*)$/i
+const CALLOUT = /^\*\*\s*(respuesta|answer|decisi[oó]n|decision|te toca|your turn)\s*:?\s*\*\*\s*:?\s*(.*)$/i
 
 const SUBTOPIC = /^###\s+(.+?)\s*#*\s*$/
 const BOLD_LINE = /^\*\*([^*]{2,60}?)\s*:?\*\*\s*:?\s*$/
 const LEAD = /^\*\*\s*(?:respuesta|resultado|conclusi[oó]n|recomendaci[oó]n|answer|result|conclusion|recommendation)(?:\s+principal)?\s*:?\s*\*\*\s*:?\s+(\S.*)$/i
-const BARE_DECISION = /^\*\*\s*(?:decisi[oó]n|decision)\s*:?\s*\*\*\s*:?\s+(\S.*)$/i
+const BARE_DECISION = /^\*\*\s*(decisi[oó]n|decision|te toca|your turn)\s*:?\s*\*\*\s*:?\s+(\S.*)$/i
+const OPEN = /^(te toca|your turn)$/i
 const ITEM = /^\s{0,3}(?:[-*•]|(\d{1,2}|[A-Za-z])[.)])\s+(\S.*)$/
 const CHOICE = /\b(cu[aá]l(?:es)?|prefieres|eliges|escoges|opci[oó]n|which|prefer|choose|option)(?![\p{L}])/iu
 
@@ -130,24 +132,26 @@ export function parse(text: string): Section[] {
       }
       flush()
       const rest = quote.slice(1).join('\n').replace(/^\n+|\s+$/g, '')
-      if (/^d/i.test(call[1]!)) {
-        current().blocks.push({ kind: 'decision', title: plain(call[2]!), text: rest })
+      if (OPEN.test(call[1]!)) current().blocks.push({ kind: 'decision', title: asTitle(call[2]!), text: rest, isOpen: true })
+      else if (/^d/i.test(call[1]!)) {
+        current().blocks.push({ kind: 'decision', title: asTitle(call[2]!), text: rest })
       } else {
         current().blocks.push({ kind: 'answer', text: [call[2]!, rest].filter(Boolean).join('\n') })
       }
       continue
     }
 
-    // La decisión sin el `>` pedido: la etiqueta, la pregunta y sus opciones.
+    // Lo mismo sin el `>` pedido: la etiqueta, la pregunta y sus opciones, si las lleva.
     const ask = (lines[i - 1] ?? '').trim() === '' ? BARE_DECISION.exec(line) : null
     if (ask) {
       const options: string[] = []
       let at = i + 1
       if ((lines[at] ?? '').trim() === '' && ITEM.test(lines[at + 1] ?? '')) at++
       while (at < lines.length && lines[at]!.trim() !== '' && !mark.test(lines[at]!)) options.push(lines[at++]!)
-      if (options.some(one => ITEM.test(one))) {
+      const isOpen = OPEN.test(ask[1]!)
+      if (isOpen || options.some(one => ITEM.test(one))) {
         flush()
-        current().blocks.push({ kind: 'decision', title: plain(ask[1]!), text: options.join('\n') })
+        current().blocks.push({ kind: 'decision', title: asTitle(ask[2]!), text: options.join('\n'), ...(isOpen && { isOpen }) })
         i = at - 1
         continue
       }
@@ -222,6 +226,9 @@ export function spans(text: string): Span[] {
   if (at < text.length) out.push({ text: text.slice(at) })
   return out
 }
+
+/** Lo que seguía a una etiqueta, ahora solo en su línea: empieza con mayúscula. */
+const asTitle = (text: string): string => plain(text).replace(/^[¿¡("“]*\p{Ll}/u, start => (text.startsWith('`') ? start : start.toUpperCase()))
 
 export const plain = (text: string): string => spans(text).map(one => one.text).join('')
 

@@ -55,8 +55,8 @@ const Glow: ClientModule<GlowProps, { at: number }> = (props, surface) => {
     <Box flexDirection="column" width={props.width}>
       <Box flexDirection="column-reverse">
         <Box flexDirection="column" borderStyle="round" borderColor={props.color} paddingX={1} marginTop={-1} width={props.width}>
-          <Text bold>{props.title}</Text>
-          {props.lines.length > 0 && <Text> </Text>}
+          {props.title !== '' && <Text bold>{props.title}</Text>}
+          {props.title !== '' && props.lines.length > 0 && <Text> </Text>}
           {props.lines.map(line => (
             <Box flexDirection="row">
               {line.bullet !== '' && (
