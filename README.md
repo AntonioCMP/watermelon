@@ -105,7 +105,7 @@ Son tres estilos, tres paletas y tres formas de resaltar decisiones. Puedes comb
 - **Los clics, incluidos los de copiar, y la luz en movimiento** necesitan la pantalla completa de Claude Code. Si no la tienes activa, escribe `/tui fullscreen`.
 - **Los colores** están pensados para terminales de fondo oscuro.
 - **La fuente** la decide tu aplicación de terminal.
-- **El formato por temas** agrega unas pocas líneas a las instrucciones de cada conversación.
+- **Consumo de tokens:** el panel, los estilos y los botones no usan tokens, porque todo se dibuja en tu computadora. Solo el formato por temas consume: unos 240 tokens de instrucciones por conversación, y a veces Claude piensa un poco más en respuestas largas. Si prefieres gasto cero, no lo actives: Watermelon reconoce por su cuenta muchos títulos y preguntas.
 - **Windows y Linux:** debería funcionar igual, pero hasta ahora solo está probado en Mac. En WSL no funciona. Si lo pruebas, [cuéntame cómo te fue](https://github.com/AntonioCMP/watermelon/issues).
 
 ## Actualizar

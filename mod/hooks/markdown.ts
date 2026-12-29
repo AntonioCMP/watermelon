@@ -20,6 +20,7 @@ const CALLOUT = /^\*\*\s*(respuesta|answer|decisi[oó]n|decision)\s*:?\s*\*\*\s*
 const SUBTOPIC = /^###\s+(.+?)\s*#*\s*$/
 const BOLD_LINE = /^\*\*([^*]{2,60}?)\s*:?\*\*\s*:?\s*$/
 const LEAD = /^\*\*\s*(?:respuesta|resultado|conclusi[oó]n|recomendaci[oó]n|answer|result|conclusion|recommendation)(?:\s+principal)?\s*:?\s*\*\*\s*:?\s+(\S.*)$/i
+const BARE_DECISION = /^\*\*\s*(?:decisi[oó]n|decision)\s*:?\s*\*\*\s*:?\s+(\S.*)$/i
 const ITEM = /^\s{0,3}(?:[-*•]|(\d{1,2}|[A-Za-z])[.)])\s+(\S.*)$/
 const CHOICE = /\b(cu[aá]l(?:es)?|prefieres|eliges|escoges|opci[oó]n|which|prefer|choose|option)(?![\p{L}])/iu
 
@@ -135,6 +136,21 @@ export function parse(text: string): Section[] {
         current().blocks.push({ kind: 'answer', text: [call[2]!, rest].filter(Boolean).join('\n') })
       }
       continue
+    }
+
+    // La decisión sin el `>` pedido: la etiqueta, la pregunta y sus opciones.
+    const ask = (lines[i - 1] ?? '').trim() === '' ? BARE_DECISION.exec(line) : null
+    if (ask) {
+      const options: string[] = []
+      let at = i + 1
+      if ((lines[at] ?? '').trim() === '' && ITEM.test(lines[at + 1] ?? '')) at++
+      while (at < lines.length && lines[at]!.trim() !== '' && !mark.test(lines[at]!)) options.push(lines[at++]!)
+      if (options.some(one => ITEM.test(one))) {
+        flush()
+        current().blocks.push({ kind: 'decision', title: plain(ask[1]!), text: options.join('\n') })
+        i = at - 1
+        continue
+      }
     }
 
     // Un resultado que abre la respuesta en negrita, sin el recuadro pedido.

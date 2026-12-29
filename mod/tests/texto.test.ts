@@ -131,3 +131,12 @@ test('un bloque de código guarda su texto exacto, y dentro de una lista no la p
   ])
   expect(isPlain(parse('1. Uno\n   ```bash\n   ls\n   ```\n2. Dos'))).toBe(true)
 })
+
+test('una decisión sin el recuadro se reconoce si trae opciones', () => {
+  expect(parse('Listo.\n\n**Decisión:** ¿Cuál usamos?\n- **A. Una**: rápida\n- **B. Otra**: segura\n\nFin')[0]?.blocks).toEqual([
+    { kind: 'prose', text: 'Listo.' },
+    { kind: 'decision', title: '¿Cuál usamos?', text: '- **A. Una**: rápida\n- **B. Otra**: segura' },
+    { kind: 'prose', text: 'Fin' },
+  ])
+  expect(isPlain(parse('**Decisión:** se eligió la primera.'))).toBe(true)
+})
