@@ -5,7 +5,7 @@
 <p align="center">
   <img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-ff6fa8">
   <img alt="Claude Code 2.1.287 o posterior" src="https://img.shields.io/badge/Claude%20Code-2.1.287%2B-7fce8c">
-  <img alt="Probado en Mac" src="https://img.shields.io/badge/probado%20en-Mac-5c5a57">
+  <img alt="Probado en Mac y Windows" src="https://img.shields.io/badge/probado%20en-Mac%20y%20Windows-5c5a57">
 </p>
 
 <p align="center">
@@ -107,7 +107,7 @@ Los colores se adaptan al fondo claro u oscuro según el tema de Claude Code, y 
 - **Fondo claro u oscuro:** en automático sigue el tema que elegiste con `/theme`. Si tu tema es `auto` y los colores no se leen bien, elige el fondo con `/watermelon fondo claro`.
 - **La fuente** la decide tu aplicación de terminal.
 - **Consumo de tokens:** el panel, los estilos y los botones no usan tokens, porque todo se dibuja en tu computadora. Solo el formato por temas consume: unos 290 tokens de instrucciones por conversación, y a veces Claude piensa un poco más en respuestas largas. Si prefieres gasto cero, no instales `watermelon-temas`: Watermelon reconoce por su cuenta muchos títulos y preguntas.
-- **Windows y Linux:** debería funcionar igual, pero hasta ahora solo está probado en Mac. En WSL no funciona. Si lo pruebas, [cuéntame cómo te fue](https://github.com/AntonioCMP/watermelon/issues).
+- **Sistemas:** está probado en Mac y Windows. En Linux debería funcionar igual, pero nadie lo ha probado todavía. En WSL no funciona. Si lo pruebas, [cuéntame cómo te fue](https://github.com/AntonioCMP/watermelon/issues).
 
 ## Actualizar
 
