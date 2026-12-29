@@ -1,0 +1,20 @@
+{
+  "name": "watermelon",
+  "version": "0.1.0",
+  "description": "Hace más clara y bonita la lectura de Claude Code en la terminal: temas, decisiones resaltadas, comandos resumidos, subagentes y uso.",
+  "author": {
+    "name": "AntonioCMP",
+    "url": "https://github.com/AntonioCMP"
+  },
+  "homepage": "https://github.com/AntonioCMP/watermelon",
+  "repository": "https://github.com/AntonioCMP/watermelon",
+  "license": "MIT",
+  "keywords": [
+    "terminal",
+    "lectura",
+    "temas",
+    "subagentes",
+    "uso"
+  ],
+  "types": "./types/index.d.ts"
+}

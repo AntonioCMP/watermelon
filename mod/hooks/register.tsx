@@ -1,0 +1,561 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register, RenderElement, Timer } from 'claude-code'
+
+import type { AgentView, Config, Pending, Topic, Usage } from '../types'
+import { RESTYLED, cut, describe, duration, isCommand, label, summary } from './actions'
+import { type Look, decisionKey, drawMessage, topicKey } from './draw'
+import { type Section, hash, isPlain, parse } from './markdown'
+import { DEFAULTS, HIGHLIGHT_NAMES, PALETTES, PALETTE_NAMES, STYLE_NAMES } from './palette'
+import { NAMES, type PanelData, drawPanel, drawSettings, drawStatus } from './panel'
+import { SAMPLE } from './sample'
+import { openSession, readTotals, recordCost, recordTokens } from './spending'
+
+const PANEL = 'watermelon-panel'
+const SETTINGS = 'watermelon-estilo'
+const PANEL_COLUMNS = 38
+const MAX_TOPICS = 200
+const MAX_AGENTS = 12
+const AGENT_POLL_MS = 2000
+
+const config = atom({ plugin: 'watermelon', key: 'config' } as const, DEFAULTS, { shape: 'config-1' })
+const topics = atom({ plugin: 'watermelon', key: 'topics' } as const, [], { shape: 'topics-2' })
+const pending = atom({ plugin: 'watermelon', key: 'pending' } as const, null)
+const focus = atom({ plugin: 'watermelon', key: 'focus' } as const, null)
+const now = atom({ plugin: 'watermelon', key: 'now' } as const, null)
+const agents = atom({ plugin: 'watermelon', key: 'agents' } as const, [], { shape: 'agents-1' })
+const clock = atom({ plugin: 'watermelon', key: 'clock' } as const, 0)
+const usage = atom({ plugin: 'watermelon', key: 'usage' } as const, null, { shape: 'usage-1' })
+const totals = atom({ plugin: 'watermelon', key: 'totals' } as const, null, { shape: 'totals-1' })
+
+const HELP = [
+  '**Watermelon**',
+  '',
+  '- `/watermelon`: elegir estilo, colores y cómo se resaltan las decisiones',
+  '- `/watermelon panel`: abrir el panel de temas, subagentes y uso',
+  `- \`/watermelon estilo ${STYLE_NAMES.join('|')}\``,
+  `- \`/watermelon color ${PALETTE_NAMES.join('|')}\``,
+  `- \`/watermelon resaltar ${HIGHLIGHT_NAMES.join('|')}\``,
+  '- `/watermelon apagar` y `/watermelon encender`',
+  '- `/output-style watermelon:ordenado`: pedirle a Claude que ordene sus respuestas por temas',
+].join('\n')
+
+// Lo que se pierde al recargar el mod y no importa perder.
+const tookMs = new Map<string, number>()
+const agentSteps = new Map<string, string[]>()
+let poll: Timer | undefined
+let isReady = false
+let isFullscreen = false
+let hasOpenedPanel = false
+
+export const register: Register = on => {
+  // ── Inicio ────────────────────────────────────────────────────────────────
+
+  on('session.start', async ($, e, next) => {
+    const started = await next(e)
+    const saved = await stored($)
+    await update($, config, () => saved)
+    await $.command.register({
+      name: 'watermelon',
+      description: 'Elegir el estilo de lectura o abrir el panel de temas, subagentes y uso',
+      argumentHint: '[panel | estilo | color | resaltar | apagar | encender | ayuda]',
+      immediate: true,
+    })
+    if (e.isInteractive) {
+      const at = await $.clock.now()
+      const measured = await $.session.usage()
+      await openSession($, await $.session.id(), measured.cost?.usd ?? 0, measured.startedAt, at)
+      await update($, clock, () => at)
+      await update($, usage, () => viewOf(measured))
+      await rebuildTopics($)
+      await refreshTotals($)
+      await refreshAgents($)
+    }
+    isReady = true
+    await openPanelOnce($)
+    return started
+  })
+
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    await update($, focus, () => null)
+    await rebuildTopics($)
+    return loaded
+  })
+
+  on('session.end', async ($, e, next) => {
+    if (e.reason === 'clear') {
+      await update($, topics, () => [])
+      await update($, pending, () => null)
+      await update($, focus, () => null)
+      await update($, agents, () => [])
+    }
+    return next(e)
+  })
+
+  // ── Qué está pasando ──────────────────────────────────────────────────────
+
+  on('prompt.submit', async ($, e, next) => {
+    await update($, pending, () => null)
+    await update($, focus, () => null)
+    return next(e)
+  })
+
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) await update($, now, () => 'Pensando')
+    return next(e)
+  })
+
+  on('tool.call', async ($, e, next) => {
+    const { agentId, tool, tool_use_id: id } = e
+    const doing = label(tool, e)
+    const startedAt = await $.clock.now()
+    if (agentId === undefined) await update($, now, () => doing)
+    else {
+      agentSteps.set(agentId, [...(agentSteps.get(agentId) ?? []), doing].slice(-3))
+      await refreshAgents($)
+    }
+    const ran = await next(e)
+    tookMs.set(id, (await $.clock.now()) - startedAt)
+    if (agentId === undefined) await update($, now, was => (was === doing ? 'Pensando' : was))
+    return ran
+  })
+
+  on('session.append', async ($, e, next) => {
+    const kept = await next(e)
+    if (e.agentId !== undefined || e.message.type !== 'assistant') return kept
+    const found = textsOf(e.message.content).flatMap(text => topicsOf(text, e.uuid))
+    if (found.length > 0) await addTopics($, found)
+    return kept
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const done = await next(e)
+    const at = await $.clock.now()
+    if (e.usage) {
+      const fresh = e.usage.input_tokens + e.usage.output_tokens + (e.usage.cache_creation_input_tokens ?? 0)
+      await recordTokens($, await $.session.root(), fresh, at)
+    }
+    if (e.agentId !== undefined) {
+      await refreshAgents($)
+      return done
+    }
+    await update($, now, () => null)
+    await update($, pending, () => (e.isAborted ? null : decisionOf(parse(e.answer))))
+    await refreshTotals($)
+    return done
+  })
+
+  on('agent.spawn', async ($, e, next) => {
+    const spawned = await next(e)
+    await refreshAgents($)
+    return spawned
+  })
+
+  on('session.measure', async ($, e, next) => {
+    const at = await $.clock.now()
+    await update($, usage, () => viewOf(e))
+    await update($, clock, () => at)
+    if (e.cost) await recordCost($, await $.session.id(), await $.session.root(), e.cost.usd, at)
+    await refreshTotals($)
+    return next(e)
+  })
+
+  // ── La conversación ───────────────────────────────────────────────────────
+
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.isSummary) return next(e)
+    const chosen = await read($, config)
+    const sections = parse(e.props.text)
+    if (!chosen.isOn || isPlain(sections)) return next(e)
+
+    const keys = sections.filter(one => one.title !== undefined).map((_, n) => topicKey(e.props.text, n))
+    const order = keys.length > 0 ? (await read($, topics)).map(one => one.key) : []
+    const chosenTopic = keys.length > 1 ? await read($, focus) : null
+    const waiting = decisionOf(sections) === null ? null : await read($, pending)
+    const look: Look = {
+      ui: $.ui.resolve(e),
+      palette: PALETTES[chosen.palette],
+      style: chosen.style,
+      highlight: chosen.highlight,
+      columns: (e.viewport?.columns ?? 80) - 2,
+      canGlow: e.viewport?.isFullscreen === true,
+      pendingKey: waiting?.key,
+      numbers: keys.map(key => (order.includes(key) ? order.indexOf(key) + 1 : undefined)),
+      topicKeys: keys,
+      focusKey: chosenTopic?.row === e.requestId ? chosenTopic.key : undefined,
+      onFocus: key => update($, focus, () => ({ row: e.requestId, key })),
+      id: hash(e.requestId),
+    }
+    const { Box } = look.ui
+    return <Box marginTop={1}>{drawMessage(sections, look)}</Box>
+  })
+
+  on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
+    const chosen = await read($, config)
+    if (e.surface !== 'terminal' || !chosen.isOn || e.props.isExpanded || e.props.calls.length === 0) return next(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const { calls, isActive } = e.props
+    const { ok, error, code, topic } = PALETTES[chosen.palette]
+    const failed = calls.filter(one => one.isErrored)
+
+    // El grupo trae algo más que llamadas: se deja la línea del motor.
+    if (e.props.isCallsOnly === false && failed.length === 0) return next(e)
+
+    const id = e.requestId
+    const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id })
+    const running = isActive ? calls.find(one => one.isRunning) : undefined
+    const total = calls.reduce((sum, one) => sum + (tookMs.get(one.tool_use_id ?? '') ?? 0), 0)
+    const room = Math.max(24, (e.viewport?.columns ?? 80) - 6)
+
+    return (
+      <Box flexDirection="column" paddingLeft={1} marginTop={1}>
+        <Box flexDirection="row" columnGap={2}>
+          <Button key="abrir" plain onPress={() => update($, { plugin: 'watermelon', key: 'isOpen', id }, (was = false) => !was)}>
+            <Text color={running ? topic : failed.length > 0 ? error : ok}>{running ? '● ' : failed.length > 0 ? '✗ ' : '✓ '}</Text>
+            <Text dimColor>{`${summary(calls)}${total >= 1000 ? ` en ${duration(total)}` : ''} ${isShown ? '▾' : '▸'}`}</Text>
+          </Button>
+        </Box>
+        {running && (
+          <Text dimColor wrap="truncate-end">
+            {`  ${label(running.tool, running.input)}`}
+          </Text>
+        )}
+        {(isShown ? calls : failed).map(one => {
+          const { verb, target } = describe(one.tool, one.input, !one.isRunning)
+          return (
+            <Box flexDirection="column" paddingLeft={2}>
+              <Text wrap="truncate-end">
+                <Text color={one.isErrored ? error : undefined} dimColor={!one.isErrored}>{`${one.isErrored ? '✗ ' : ''}${verb} `}</Text>
+                <Text color={code}>{target}</Text>
+              </Text>
+              {one.isErrored && errorLines(one.output).map(line => <Text wrap="truncate-end">{`  ${cut(line, room)}`}</Text>)}
+            </Box>
+          )
+        })}
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
+    const chosen = await read($, config)
+    if (e.surface !== 'terminal' || !chosen.isOn || e.props.isExpanded || !RESTYLED.has(e.props.tool)) return next(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const { ok, error, code, topic } = PALETTES[chosen.palette]
+    const { tool, input, isRunning, isErrored, isInterrupted, tool_use_id: id } = e.props
+    const { verb, target } = describe(tool, input, !isRunning)
+    const mark = isRunning ? '●' : isErrored || isInterrupted ? '✗' : '✓'
+    const took = tookMs.get(id) ?? 0
+    const isFoldable = isCommand(tool) && !isRunning && !isErrored
+    const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id })
+    const room = Math.max(24, (e.viewport?.columns ?? 80) - 26)
+    const line = (
+      <Text>
+        <Text color={isRunning ? topic : mark === '✗' ? error : ok}>{`${mark} `}</Text>
+        <Text>{`${verb} `}</Text>
+        <Text color={code}>{cut(target, room)}</Text>
+        <Text dimColor>
+          {isInterrupted ? ' interrumpido' : took >= 1000 ? ` en ${duration(took)}` : ''}
+          {isFoldable ? (isShown ? ' ▾' : ' ▸') : ''}
+        </Text>
+      </Text>
+    )
+    return (
+      <Box flexDirection="row" paddingLeft={1} marginTop={1}>
+        {isFoldable ? (
+          <Button key="abrir" plain onPress={() => update($, { plugin: 'watermelon', key: 'isOpen', id }, (was = false) => !was)}>
+            {line}
+          </Button>
+        ) : (
+          line
+        )}
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
+    const chosen = await read($, config)
+    if (e.surface !== 'terminal' || !chosen.isOn || e.props.isExpanded || e.props.isErrored || !isCommand(e.props.tool)) return next(e)
+    const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id: e.props.tool_use_id })
+    if (isShown) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const lines = outputLines(e.props.output)
+    if (lines === 0) return <Box />
+    return (
+      <Box paddingLeft={3}>
+        <Text dimColor>{`${lines} ${lines === 1 ? 'línea' : 'líneas'} de resultado`}</Text>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
+    const engine = await next(e)
+    const chosen = await read($, config)
+    if (e.surface !== 'terminal' || !chosen.isOn || e.props.tool !== 'AskUserQuestion') return engine
+    const { Box, Client, Text } = $.ui.resolve(e)
+    const { decision, decisionLight, code } = PALETTES[chosen.palette]
+    const isMoving = chosen.highlight === 'brillo' && e.viewport?.isFullscreen === true
+    const size = Math.max(20, Math.min(60, (e.viewport?.columns ?? 80) - 4))
+    return (
+      <Box flexDirection="column">
+        {isMoving ? (
+          <Client
+            key="brillo-pregunta"
+            module="./glow.tsx"
+            props={{ label: 'Tu decisión', title: '', lines: [], width: size, color: decision, light: decisionLight, code, isBar: true }}
+          />
+        ) : (
+          <Text bold color={decision}>
+            ◆ Tu decisión
+          </Text>
+        )}
+        {engine}
+      </Box>
+    )
+  })
+
+  // ── Panel, selector y barra de abajo ──────────────────────────────────────
+
+  on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
+    const chosen = await read($, config)
+    return drawPanel($.ui.resolve(e) as Look['ui'], await dataOf($), PALETTES[chosen.palette], e.props.bodyColumns, {
+      goTo: async topic => {
+        await update($, focus, () => ({ row: topic.row, key: topic.key }))
+        const { deny } = await $.ui.scroll({ to: { requestId: topic.row }, block: 'start' })
+        if (deny !== undefined) $.ui.toast('No se pudo ir a ese tema. Sube en el chat para verlo.')
+      },
+      view: async agentId => {
+        const { deny } = await $.ui.view(agentId === undefined ? {} : { agentId })
+        if (deny !== undefined) $.ui.toast('Ese subagente ya no se puede abrir.')
+      },
+      settings: () => openSettings($),
+    })
+  })
+
+  on('ui.render', { component: 'Pane', requestId: SETTINGS }, async ($, e) => {
+    const chosen = await read($, config)
+    const sample = parse(SAMPLE)
+    const look: Look = {
+      ui: $.ui.resolve(e) as Look['ui'],
+      palette: PALETTES[chosen.palette],
+      style: chosen.style,
+      highlight: chosen.highlight,
+      columns: Math.min(84, e.props.bodyColumns - 2),
+      canGlow: e.surface === 'terminal' && e.viewport?.isFullscreen === true,
+      pendingKey: decisionOf(sample)?.key,
+      numbers: [1, 2],
+      topicKeys: ['muestra-1', 'muestra-2'],
+      id: 'muestra',
+    }
+    return drawSettings(look.ui, chosen, sample, look, change => save($, change))
+  })
+
+  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
+    const chosen = await read($, config)
+    if (e.surface !== 'terminal' || !chosen.isOn) return next(e)
+    isFullscreen = e.viewport?.isFullscreen === true
+    void openPanelOnce($)
+    const ui = $.ui.resolve(e)
+    const bar = drawStatus(ui, await dataOf($), PALETTES[chosen.palette], e.props.columns)
+    if (e.props.text === null) return bar
+    return (
+      <ui.Box flexDirection="column">
+        {await next(e)}
+        {bar}
+      </ui.Box>
+    )
+  })
+
+  on('command.run', { command: 'watermelon' }, async ($, e) => {
+    const [name = '', value = ''] = e.args.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/)
+    const say = (text: string) => ({ text, isTextDisplayOnly: true }) as const
+
+    if (name === '') {
+      await openSettings($)
+      return say('Selector de estilo abierto. `/watermelon ayuda` muestra los demás comandos.')
+    }
+    if (name === 'panel') {
+      hasOpenedPanel = true
+      await refreshTotals($)
+      await $.ui.open({ id: PANEL, title: 'Watermelon', columns: PANEL_COLUMNS })
+      return say('Panel abierto.')
+    }
+    const style = STYLE_NAMES.find(one => one === value)
+    if (name === 'estilo' && style) {
+      await save($, { style })
+      return say(`Estilo: ${NAMES.style[style]}.`)
+    }
+    const palette = PALETTE_NAMES.find(one => one === value)
+    if (name === 'color' && palette) {
+      await save($, { palette })
+      return say(`Colores: ${NAMES.palette[palette]}.`)
+    }
+    const highlight = HIGHLIGHT_NAMES.find(one => one === value)
+    if (name === 'resaltar' && highlight) {
+      await save($, { highlight })
+      return say(`Decisiones: ${NAMES.highlight[highlight]}.`)
+    }
+    if (name === 'apagar' || name === 'encender') {
+      await save($, { isOn: name === 'encender' })
+      if (name === 'apagar') await $.ui.close({ id: PANEL })
+      return say(name === 'apagar' ? 'Watermelon apagado. `/watermelon encender` lo vuelve a activar.' : 'Watermelon encendido.')
+    }
+    return say(HELP)
+  })
+}
+
+// ── Piezas compartidas ────────────────────────────────────────────────────
+
+async function dataOf($: EngineInterface): Promise<PanelData> {
+  return {
+    topics: await read($, topics),
+    pending: await read($, pending),
+    now: await read($, now),
+    agents: await read($, agents),
+    clock: await read($, clock),
+    usage: await read($, usage),
+    totals: await read($, totals),
+  }
+}
+
+/**
+ * Abre el panel una vez por sesión. Lo llaman el inicio y la barra de abajo,
+ * porque cualquiera de los dos puede llegar primero.
+ */
+async function openPanelOnce($: EngineInterface): Promise<void> {
+  if (!isReady || !isFullscreen || hasOpenedPanel) return
+  hasOpenedPanel = true
+  const { isPanelAuto, isOn } = await stored($)
+  if (isPanelAuto && isOn) await $.ui.open({ id: PANEL, title: 'Watermelon', columns: PANEL_COLUMNS })
+}
+
+async function openSettings($: EngineInterface): Promise<void> {
+  await $.ui.open({ id: SETTINGS, title: 'Estilo', focus: true, closeOnEscape: true, placement: 'full', rows: 34 })
+}
+
+async function save($: EngineInterface, change: Partial<Config>): Promise<void> {
+  const next = { ...(await stored($)), ...change }
+  await $.store.set('config', next)
+  await update($, config, () => next)
+}
+
+async function addTopics($: EngineInterface, found: Topic[]): Promise<void> {
+  await update($, topics, list => {
+    const known = new Set(list.map(one => one.key))
+    return [...list, ...found.filter(one => !known.has(one.key))].slice(-MAX_TOPICS)
+  })
+}
+
+async function rebuildTopics($: EngineInterface): Promise<void> {
+  const rows = await $.session.messages({ last: 4096 })
+  if ('deny' in rows) return
+  const found = rows.filter(one => one.role === 'assistant').flatMap(one => topicsOf(one.text, one.uuid ?? ''))
+  await update($, topics, () => [])
+  await addTopics($, found)
+  const last = rows[rows.length - 1]
+  await update($, pending, () => (last?.role === 'assistant' ? decisionOf(parse(last.text)) : null))
+}
+
+async function refreshTotals($: EngineInterface): Promise<void> {
+  const fresh = await readTotals($, await $.session.root(), await $.clock.now())
+  await update($, totals, () => fresh)
+}
+
+async function refreshAgents($: EngineInterface): Promise<void> {
+  const at = await $.clock.now()
+  const listed = await $.agent.list()
+  const before = await read($, agents)
+  const known = new Map(before.map(one => [one.id, one]))
+  const fresh: AgentView[] = listed.map(one => {
+    const phase = PHASE[one.status] ?? 'espera'
+    const isOver = phase === 'listo' || phase === 'fallo'
+    return {
+      id: one.id,
+      title: one.description || one.name || one.type,
+      type: one.type,
+      phase,
+      steps: agentSteps.get(one.id) ?? [],
+      startTime: one.startTime,
+      endTime: isOver ? (known.get(one.id)?.endTime ?? at) : undefined,
+      tokens: one.tokenCount,
+      usd: one.cost?.usd,
+    }
+  })
+  const ids = new Set(fresh.map(one => one.id))
+  const gone = before
+    .filter(one => !ids.has(one.id))
+    .map(one => (one.phase === 'activo' || one.phase === 'espera' ? { ...one, phase: 'listo' as const, endTime: at } : one))
+  const next = [...gone, ...fresh].sort((a, b) => a.startTime - b.startTime).slice(-MAX_AGENTS)
+  if (JSON.stringify(next) !== JSON.stringify(before)) await update($, agents, () => next)
+
+  const isBusy = next.some(one => one.phase === 'activo')
+  if (isBusy) await update($, clock, () => at)
+  if (isBusy && poll === undefined) poll = $.clock.every(AGENT_POLL_MS, () => void refreshAgents($))
+  if (!isBusy && poll !== undefined) {
+    poll.cancel()
+    poll = undefined
+  }
+}
+
+const PHASE: Record<string, AgentView['phase']> = {
+  running: 'activo',
+  pending: 'espera',
+  waiting: 'espera',
+  idle: 'espera',
+  completed: 'listo',
+  failed: 'fallo',
+  killed: 'fallo',
+}
+
+async function stored($: Pick<EngineInterface, 'store'>): Promise<Config> {
+  const value = await $.store.get('config')
+  const saved = typeof value === 'object' && value !== null ? (value as Partial<Config>) : {}
+  return {
+    style: STYLE_NAMES.find(one => one === saved.style) ?? DEFAULTS.style,
+    palette: PALETTE_NAMES.find(one => one === saved.palette) ?? DEFAULTS.palette,
+    highlight: HIGHLIGHT_NAMES.find(one => one === saved.highlight) ?? DEFAULTS.highlight,
+    isPanelAuto: saved.isPanelAuto ?? DEFAULTS.isPanelAuto,
+    isOn: saved.isOn ?? DEFAULTS.isOn,
+  }
+}
+
+function viewOf(e: { context: { percent?: number; tokens?: number; window: number }; rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[]; cost?: { usd: number } }): Usage {
+  return {
+    percent: e.context.percent,
+    tokens: e.context.tokens,
+    window: e.context.window,
+    limits: e.rateLimits.map(one => ({ kind: one.kind, percent: one.percentUsed, resetsAt: one.resetsAt })),
+    usd: e.cost?.usd,
+  }
+}
+
+function textsOf(content: unknown): string[] {
+  if (typeof content === 'string') return [content]
+  if (!Array.isArray(content)) return []
+  return content.flatMap(one => (one?.type === 'text' && typeof one.text === 'string' ? [one.text as string] : []))
+}
+
+function topicsOf(text: string, row: string): Topic[] {
+  return parse(text)
+    .filter(one => one.title !== undefined)
+    .map((one, n) => ({ key: topicKey(text, n), row, title: one.title!, hasDecision: one.blocks.some(block => block.kind === 'decision') }))
+}
+
+function decisionOf(sections: Section[]): Pending | null {
+  const found = sections.flatMap(one => one.blocks).filter(block => block.kind === 'decision')
+  const last = found[found.length - 1]
+  return last === undefined ? null : { key: decisionKey(last.title, last.text), title: last.title }
+}
+
+/** Lo último que dijo un error, que es donde suele estar la causa. */
+function errorLines(output: unknown): string[] {
+  if (typeof output !== 'string') return []
+  const lines = output.split('\n').map(line => line.trim())
+  return lines.filter(line => /[\p{L}\p{N}]/u.test(line) && !/^(Error: )?Exit code \d+$/.test(line)).slice(-2)
+}
+
+function outputLines(output: unknown): number {
+  if (typeof output !== 'object' || output === null) return 0
+  const { stdout, stderr } = output as { stdout?: unknown; stderr?: unknown }
+  const text = [stdout, stderr].filter((one): one is string => typeof one === 'string' && one.trim() !== '').join('\n')
+  return text === '' ? 0 : text.trimEnd().split('\n').length
+}

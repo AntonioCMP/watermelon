@@ -1,0 +1,13 @@
+{
+  "name": "watermelon",
+  "owner": {
+    "name": "AntonioCMP"
+  },
+  "plugins": [
+    {
+      "name": "watermelon",
+      "source": "./mod",
+      "description": "Hace más clara y bonita la lectura de Claude Code en la terminal."
+    }
+  ]
+}
