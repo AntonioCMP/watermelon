@@ -11,7 +11,7 @@ const reply = {
   component: 'AssistantMessage',
   surface: 'terminal',
   requestId: 'fila-1',
-  viewport: { columns: 100, rows: 50, isFullscreen: false },
+  viewport: { columns: 100, rows: 50, isFullscreen: true },
   props: { text: REPLY, isSummary: false },
 } as any
 

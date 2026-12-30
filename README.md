@@ -103,7 +103,8 @@ Los colores se adaptan al fondo claro u oscuro según el tema de Claude Code, y 
 - **El gasto es una estimación.** Usa la misma cifra que `/cost`. Si pagas una suscripción, no es un cobro real.
 - **Los totales por día, semana y proyecto** cuentan desde que lo instalas y solo en esa computadora. Los límites de 5 horas y de la semana sí son los de tu cuenta.
 - **El panel se abre solo** en ventanas de unas 144 columnas o más. En las más angostas usa `/watermelon panel`.
-- **Los clics, incluidos los de copiar, y la luz en movimiento** necesitan la pantalla completa de Claude Code. Si no la tienes activa, escribe `/tui fullscreen`.
+- **Los clics, incluidos los de copiar, y la luz en movimiento** necesitan la pantalla completa de Claude Code. Sin ella no se muestran los botones de copiar. Para activarla, escribe `/tui fullscreen`.
+- **En el panel y el selector, haz clic sin mover el ratón.** Si se mueve mientras presionas, Claude Code lo toma como una selección de texto. Los botones de copiar y de abrir comandos sí lo toleran.
 - **Fondo claro u oscuro:** en automático sigue el tema que elegiste con `/theme`. Si tu tema es `auto` y los colores no se leen bien, elige el fondo con `/watermelon fondo claro`.
 - **La fuente** la decide tu aplicación de terminal.
 - **Consumo de tokens:** el panel, los estilos y los botones no usan tokens, porque todo se dibuja en tu computadora. Solo el formato por temas consume: unos 290 tokens de instrucciones por conversación, y a veces Claude piensa un poco más en respuestas largas. Si prefieres gasto cero, no instales `watermelon-temas`: Watermelon reconoce por su cuenta muchos títulos y preguntas.

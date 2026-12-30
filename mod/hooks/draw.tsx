@@ -6,6 +6,7 @@ import { cut } from './actions'
 import type { GlowLine } from './glow'
 import { type Block, type Section, type Span, columnWidths, hash, plain, spans, width } from './markdown'
 import type { Palette } from './palette'
+import type { TapAction, TapPart } from './tap'
 import { t } from './texts'
 
 export type Look = {
@@ -23,10 +24,11 @@ export type Look = {
   topicKeys: string[]
   /** El tema elegido: los de antes van en una línea. */
   focusKey?: string
-  onFocus?: (key: string) => void
-  /** El botón que acaba de copiar. Sin `onCopy` no se dibujan botones. */
+  /** La fila que se dibuja, y cuál de sus botones acaba de copiar. */
+  row: string
   copiedKey?: string
-  onCopy?: (key: string, text: string) => void
+  /** Guarda lo que copia cada botón. Sin esto no se dibujan: el ratón solo llega en pantalla completa. */
+  offer?: (key: string, text: string) => void
   /** Distingue las piezas de dos respuestas dibujadas a la vez. */
   id: string
 }
@@ -71,14 +73,9 @@ function loose(section: Section, look: Look, room: number, n: number): RenderEle
 }
 
 function folded(title: string, look: Look, room: number, { number, key }: Heading): RenderElement {
-  const { Button, Text } = look.ui
   const name = `${number === undefined ? '' : `${number}  `}${title}`
-  return (
-    <Button key={`abrir-${key}`} plain onPress={() => look.onFocus?.(key)}>
-      <Text color={look.palette.topic}>{'  ▸ '}</Text>
-      <Text dimColor>{cut(name, room - 6)}</Text>
-    </Button>
-  )
+  const parts = [{ text: '  ▸ ', color: look.palette.topic }, { text: cut(name, room - 6), isDim: true }]
+  return tap(look.ui, `abrir-${key}`, parts, { do: 'focus', row: look.row, key })
 }
 
 function card(section: Section, look: Look, room: number, { number, key }: Heading): RenderElement {
@@ -173,15 +170,19 @@ function rail(look: Look, color: string, mark: string, top: number): RenderEleme
   )
 }
 
+/** Una línea que se pulsa con el ratón. */
+export function tap({ Client }: Look['ui'], key: string, parts: TapPart[], action: TapAction): RenderElement {
+  const columns = parts.reduce((sum, one) => sum + width(one.text), 0)
+  return <Client key={key} module="./tap.tsx" width={columns} height={1} props={{ parts, action }} />
+}
+
 /** Un botón que copia `text` y lo confirma en su lugar. */
-export function copyButton(look: Pick<Look, 'ui' | 'palette' | 'copiedKey' | 'onCopy'>, key: string, label: string, text: string): RenderElement {
-  const { Button, Text } = look.ui
+export function copyButton(look: Pick<Look, 'ui' | 'palette' | 'row' | 'copiedKey' | 'offer'>, key: string, label: string, text: string): RenderElement | null {
+  if (look.offer === undefined) return null
+  look.offer(key, text)
   const isCopied = look.copiedKey === key
-  return (
-    <Button key={key} plain onPress={() => look.onCopy?.(key, text)}>
-      <Text color={isCopied ? look.palette.ok : look.palette.code}>{isCopied ? `[ ✓ ${t().copied} ]` : `[ ${label} ]`}</Text>
-    </Button>
-  )
+  const part = isCopied ? { text: `[ ✓ ${t().copied} ]`, color: look.palette.ok } : { text: `[ ${label} ]`, color: look.palette.code }
+  return tap(look.ui, key, [part], { do: 'copy', row: look.row, key })
 }
 
 /** Código entre dos líneas, sin nada a los lados que se cuele al seleccionarlo. */
@@ -189,7 +190,7 @@ function code(block: Extract<Block, { kind: 'code' }>, look: Look, room: number)
   const { Box, Markdown, Text } = look.ui
   const name = block.lang === '' ? '' : `${cut(block.lang, 20)} `
   const { line } = look.palette
-  if (look.onCopy === undefined) return <Markdown text={block.source} />
+  if (look.offer === undefined) return <Markdown text={block.source} />
   return (
     <Box flexDirection="column" width={room}>
       <Box flexDirection="row" columnGap={1}>

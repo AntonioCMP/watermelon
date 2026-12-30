@@ -1,6 +1,6 @@
 {
   "name": "watermelon",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Hace más clara y bonita la lectura de Claude Code en la terminal: temas, decisiones resaltadas, comandos resumidos, subagentes y uso.",
   "author": {
     "name": "AntonioCMP",

@@ -3,12 +3,13 @@ import type { EngineInterface, Register, RenderElement, Timer } from 'claude-cod
 
 import type { AgentView, Config, Pending, Topic, Usage } from '../types'
 import { RESTYLED, cut, describe, duration, isCommand, label, summary } from './actions'
-import { type Look, copyButton, decisionKey, drawMessage, topicKey } from './draw'
+import { type Look, copyButton, decisionKey, drawMessage, tap, topicKey } from './draw'
 import { type Section, hash, isPlain, parse } from './markdown'
 import { BACKGROUND_NAMES, DEFAULTS, HIGHLIGHT_NAMES, LANGUAGE_NAMES, PALETTE_NAMES, STYLE_NAMES, paletteOf } from './palette'
 import { type PanelData, drawPanel, drawSettings, drawStatus } from './panel'
 import { sampleIn } from './sample'
 import { openSession, readTotals, recordCost, recordTokens } from './spending'
+import type { TapAction } from './tap'
 import { guessLang, langOf, speak, t } from './texts'
 
 const PANEL = 'watermelon-panel'
@@ -67,6 +68,8 @@ const VALUES: Record<string, string> = {
 // Lo que se pierde al recargar el mod y no importa perder.
 const tookMs = new Map<string, number>()
 const agentSteps = new Map<string, string[]>()
+/** Lo que copia cada botón a la vista, por fila y botón. */
+const offered = new Map<string, string>()
 let poll: Timer | undefined
 let isReady = false
 let isFullscreen = false
@@ -196,6 +199,14 @@ export const register: Register = on => {
 
   // ── La conversación ───────────────────────────────────────────────────────
 
+  on('ui.message', async ($, e, next) => {
+    const action = actionOf(e.data)
+    if (action?.do === 'copy') await copy($, action.row, action.key)
+    if (action?.do === 'open') await update($, { plugin: 'watermelon', key: 'isOpen', id: action.row }, (was = false) => !was)
+    if (action?.do === 'focus') await update($, focus, () => ({ row: action.row, key: action.key }))
+    return next(e)
+  })
+
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isSummary) return next(e)
     const { chosen, palette } = await dress($)
@@ -203,18 +214,20 @@ export const register: Register = on => {
     const { text } = e.props
     const sections = parse(text)
     const row = e.requestId
+    const isFull = e.viewport?.isFullscreen === true
     const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id: row })
     const tools = {
       ui: $.ui.resolve(e),
       palette,
+      row,
       copiedKey,
-      onCopy: (key: string, what: string) => copy($, row, key, what),
+      offer: offerOf(row, isFull),
     }
     const { Box } = tools.ui
     const whole = copyButton(tools, `copiar-todo-${row}`, t().copyReply, text)
     if (isPlain(sections)) {
       const engine = await next(e)
-      if (text.length < LONG_REPLY) return engine
+      if (whole === null || text.length < LONG_REPLY) return engine
       return (
         <Box flexDirection="column">
           {engine}
@@ -234,18 +247,17 @@ export const register: Register = on => {
       style: chosen.style,
       highlight: chosen.highlight,
       columns: (e.viewport?.columns ?? 80) - 2,
-      canGlow: e.viewport?.isFullscreen === true,
+      canGlow: isFull,
       pendingKey: waiting?.key,
       numbers: keys.map(key => (order.includes(key) ? order.indexOf(key) + 1 : undefined)),
       topicKeys: keys,
       focusKey: chosenTopic?.row === e.requestId ? chosenTopic.key : undefined,
-      onFocus: key => update($, focus, () => ({ row: e.requestId, key })),
       id: hash(e.requestId),
     }
     return (
       <Box flexDirection="column" marginTop={1} gap={1}>
         {drawMessage(sections, look)}
-        <Box paddingLeft={1}>{whole}</Box>
+        {whole !== null && <Box paddingLeft={1}>{whole}</Box>}
       </Box>
     )
   })
@@ -253,7 +265,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
     const { chosen, palette } = await dress($)
     if (e.surface !== 'terminal' || !chosen.isOn || e.props.isExpanded || e.props.calls.length === 0) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const { Box, Text } = $.ui.resolve(e)
     const { calls, isActive } = e.props
     const { ok, error, code, topic } = palette
     const failed = calls.filter(one => one.isErrored)
@@ -264,7 +276,8 @@ export const register: Register = on => {
     const id = e.requestId
     const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id })
     const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id })
-    const tools = { ui: $.ui.resolve(e), palette, copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
+    const isFull = e.viewport?.isFullscreen === true
+    const tools = { ui: $.ui.resolve(e), palette, row: id, copiedKey, offer: offerOf(id, isFull) }
     const running = isActive ? calls.find(one => one.isRunning) : undefined
     const total = calls.reduce((sum, one) => sum + (tookMs.get(one.tool_use_id ?? '') ?? 0), 0)
     const room = Math.max(24, (e.viewport?.columns ?? 80) - 6)
@@ -273,10 +286,15 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" paddingLeft={1} marginTop={1}>
         <Box flexDirection="row" columnGap={2}>
-          <Button key="abrir" plain onPress={() => update($, { plugin: 'watermelon', key: 'isOpen', id }, (was = false) => !was)}>
-            <Text color={running ? topic : failed.length > 0 ? error : ok}>{running ? '● ' : failed.length > 0 ? '✗ ' : '✓ '}</Text>
-            <Text dimColor>{`${summary(calls)}${total >= 1000 ? ` ${t().took(duration(total))}` : ''} ${isShown ? '▾' : '▸'}`}</Text>
-          </Button>
+          {tap(
+            tools.ui,
+            'abrir',
+            [
+              { text: running ? '● ' : failed.length > 0 ? '✗ ' : '✓ ', color: running ? topic : failed.length > 0 ? error : ok },
+              { text: `${summary(calls)}${total >= 1000 ? ` ${t().took(duration(total))}` : ''}${isFull ? (isShown ? ' ▾' : ' ▸') : ''}`, isDim: true },
+            ],
+            { do: 'open', row: id, key: 'abrir' },
+          )}
           {!isShown && commands.length === 1 && copyButton(tools, 'copiar-comando', t().copyCommand, commands[0]!)}
         </Box>
         {running && (
@@ -305,7 +323,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const { chosen, palette } = await dress($)
     if (e.surface !== 'terminal' || !chosen.isOn || e.props.isExpanded || !RESTYLED.has(e.props.tool)) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const { Box, Text } = $.ui.resolve(e)
     const { ok, error, code, topic } = palette
     const { tool, input, isRunning, isErrored, isInterrupted, tool_use_id: id } = e.props
     const { verb, target } = describe(tool, input, !isRunning)
@@ -314,28 +332,28 @@ export const register: Register = on => {
     const isFoldable = isCommand(tool) && !isRunning && !isErrored
     const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id })
     const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id })
-    const tools = { ui: $.ui.resolve(e), palette, copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
+    const isFull = e.viewport?.isFullscreen === true
+    const tools = { ui: $.ui.resolve(e), palette, row: id, copiedKey, offer: offerOf(id, isFull) }
     const command = commandOf(tool, input)
     const room = Math.max(24, (e.viewport?.columns ?? 80) - 46)
-    const line = (
-      <Text>
-        <Text color={isRunning ? topic : mark === '✗' ? error : ok}>{`${mark} `}</Text>
-        <Text>{`${verb} `}</Text>
-        <Text color={code}>{cut(target, room)}</Text>
-        <Text dimColor>
-          {isInterrupted ? ` ${t().interrupted}` : took >= 1000 ? ` ${t().took(duration(took))}` : ''}
-          {isFoldable ? (isShown ? ' ▾' : ' ▸') : ''}
-        </Text>
-      </Text>
-    )
+    const parts = [
+      { text: `${mark} `, color: isRunning ? topic : mark === '✗' ? error : ok },
+      { text: `${verb} ` },
+      { text: cut(target, room), color: code },
+      { text: `${isInterrupted ? ` ${t().interrupted}` : took >= 1000 ? ` ${t().took(duration(took))}` : ''}${isFoldable && isFull ? (isShown ? ' ▾' : ' ▸') : ''}`, isDim: true },
+    ]
     return (
       <Box flexDirection="row" paddingLeft={1} marginTop={1} columnGap={2}>
         {isFoldable ? (
-          <Button key="abrir" plain onPress={() => update($, { plugin: 'watermelon', key: 'isOpen', id }, (was = false) => !was)}>
-            {line}
-          </Button>
+          tap(tools.ui, 'abrir', parts, { do: 'open', row: id, key: 'abrir' })
         ) : (
-          line
+          <Text>
+            {parts.map(one => (
+              <Text color={one.color} dimColor={one.isDim}>
+                {one.text}
+              </Text>
+            ))}
+          </Text>
         )}
         {command !== '' && copyButton(tools, 'copiar-comando', t().copyCommand, command)}
       </Box>
@@ -348,7 +366,8 @@ export const register: Register = on => {
     const id = e.props.tool_use_id
     const { value: isShown = false } = await $.state.get({ plugin: 'watermelon', key: 'isOpen', id })
     const { value: copiedKey } = await $.state.get({ plugin: 'watermelon', key: 'copied', id })
-    const tools = { ui: $.ui.resolve(e), palette, copiedKey, onCopy: (key: string, what: string) => copy($, id, key, what) }
+    const isFull = e.viewport?.isFullscreen === true
+    const tools = { ui: $.ui.resolve(e), palette, row: id, copiedKey, offer: offerOf(id, isFull) }
     const { Box, Text } = tools.ui
     const output = outputText(e.props.output)
     if (output === '') return isShown ? next(e) : <Box />
@@ -427,6 +446,7 @@ export const register: Register = on => {
       pendingKey: decisionOf(sample)?.key,
       numbers: [1, 2],
       topicKeys: ['muestra-1', 'muestra-2'],
+      row: 'muestra',
       id: 'muestra',
     }
     return drawSettings(look.ui, chosen, sample, look, change => save($, change))
@@ -545,15 +565,27 @@ async function openPanelOnce($: EngineInterface): Promise<void> {
   if (isPanelAuto && isOn) await $.ui.open({ id: PANEL, title: 'Watermelon', columns: PANEL_COLUMNS })
 }
 
-/** Copia y lo confirma en el mismo botón durante un par de segundos. */
-async function copy($: EngineInterface, id: string, key: string, text: string): Promise<void> {
-  const { isCopied } = await $.ui.copy({ text, surface: 'terminal' })
+/** Copia y lo confirma en el mismo botón durante un par de segundos. Si no pudo, lo dice. */
+async function copy($: EngineInterface, id: string, key: string): Promise<void> {
+  const text = offered.get(`${id}|${key}`)
+  const isCopied = text !== undefined && (await $.ui.copy({ text, surface: 'terminal' }).catch(() => undefined))?.isCopied === true
   if (!isCopied) {
     $.ui.toast(t().copyFailed)
     return
   }
   await update($, { plugin: 'watermelon', key: 'copied', id }, () => key)
   $.clock.after(COPIED_MS, () => void update($, { plugin: 'watermelon', key: 'copied', id }, (was = '') => (was === key ? '' : was)))
+}
+
+/** Sin pantalla completa el ratón no llega, así que no se ofrece copiar. */
+function offerOf(row: string, isFull: boolean): Look['offer'] {
+  return isFull ? (key, text) => void offered.set(`${row}|${key}`, text) : undefined
+}
+
+function actionOf(data: unknown): TapAction | undefined {
+  const { do: what, row, key } = (data ?? {}) as Partial<TapAction>
+  if (typeof row !== 'string' || typeof key !== 'string') return undefined
+  return what === 'copy' || what === 'open' || what === 'focus' ? { do: what, row, key } : undefined
 }
 
 async function openSettings($: EngineInterface): Promise<void> {
